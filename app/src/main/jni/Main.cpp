@@ -218,7 +218,9 @@ JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM *vm, void *reserved) {
     return JNI_VERSION_1_6;
 }
 
-JNIEXPORT jint JNICALL JNI_OnUnload(JavaVM *vm, void *reserved) {
-    return JNI_OK;
+// jni.h declares JNI_OnUnload as `void`, so it cannot return JNI_OK here.
+JNIEXPORT void JNICALL JNI_OnUnload(JavaVM *vm, void *reserved) {
+    (void) vm;
+    (void) reserved;
 }
 }
