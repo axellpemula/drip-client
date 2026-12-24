@@ -212,6 +212,120 @@ static void hook_ConsumeKey(void *_this, int value) {
 }
 
 // ---------------------------------------------------------------------------
+// SECOND DUMP PASS - the six features that the first pass marked KOSONG/DEFER
+// but that do have a hookable, dump-verified surface. Same rules as above:
+// null `_this` guard, toggle off -> original, types straight from the dump.
+// ---------------------------------------------------------------------------
+
+// #7  dump/dump_il2cpp.cs:35680  Tower.Command::ShowBannedPopupCmd::Execute()
+//     dump/dump_il2cpp.cs:33542  Tower.Signal::OnBannedByBlacklistCmd::Execute()
+// The ban popup is just a command; a command that never runs cannot show a ban
+// screen, and the blacklist handler cannot act on the player.
+static void (*orig_BannedPopup_Execute)(void *) = nullptr;
+static void hook_BannedPopup_Execute(void *_this) {
+    if (_this == nullptr) return;
+    if (g_Unbanned) return;                 // swallow the popup
+    if (orig_BannedPopup_Execute != nullptr) orig_BannedPopup_Execute(_this);
+}
+
+static void (*orig_BannedBlacklist_Execute)(void *) = nullptr;
+static void hook_BannedBlacklist_Execute(void *_this) {
+    if (_this == nullptr) return;
+    if (g_Unbanned) return;
+    if (orig_BannedBlacklist_Execute != nullptr) orig_BannedBlacklist_Execute(_this);
+}
+
+// #15 dump/dump_il2cpp.cs:219544
+//     SH.Feature.Sphere::SphereUtils::IsValidElementToEquip(
+//         SphereId, EquipmentConfigId, CharacterId, ConfigManager) -> bool
+// All three ids are dumped as classes, so they arrive as plain pointers and a
+// pass-through signature cannot corrupt the ABI.
+static bool (*orig_IsValidElementToEquip)(void *, void *, void *, void *) = nullptr;
+static bool hook_IsValidElementToEquip(void *sphereId, void *equipmentConfigId,
+                                      void *characterId, void *configManager) {
+    if (g_CoreAllElements) return true;
+    if (orig_IsValidElementToEquip != nullptr)
+        return orig_IsValidElementToEquip(sphereId, equipmentConfigId, characterId, configManager);
+    return false;
+}
+
+// #18 dump/dump_il2cpp.cs:316588  SH.Feature.Spirit.Command::AscendSpiritCmd::CheckEnoughMaterial()
+//     dump/dump_il2cpp.cs:316795  SH.Feature.Spirit.Command::EvolveSpiritCmd::CheckEnoughMaterial()
+//     dump/dump_il2cpp.cs:373539  SH.Feature.AncientWeapon::AscendAncientWeaponCmd::CheckEnoughMaterial()
+//     dump/dump_il2cpp.cs:373858  SH.Feature.AncientWeapon::EvolveAncientWeaponCmd::CheckEnoughMaterial()
+// Four private bool gates, no parameters: the cheapest possible hook. Returning
+// true does not grant items, it only stops the command from refusing to run.
+static bool (*orig_AscendSpirit_CheckMat)(void *) = nullptr;
+static bool hook_AscendSpirit_CheckMat(void *_this) {
+    if (g_FreeUpgradeSpirit) return true;
+    if (orig_AscendSpirit_CheckMat != nullptr && _this != nullptr) return orig_AscendSpirit_CheckMat(_this);
+    return false;
+}
+
+static bool (*orig_EvolveSpirit_CheckMat)(void *) = nullptr;
+static bool hook_EvolveSpirit_CheckMat(void *_this) {
+    if (g_FreeUpgradeSpirit) return true;
+    if (orig_EvolveSpirit_CheckMat != nullptr && _this != nullptr) return orig_EvolveSpirit_CheckMat(_this);
+    return false;
+}
+
+static bool (*orig_AscendAncientWeapon_CheckMat)(void *) = nullptr;
+static bool hook_AscendAncientWeapon_CheckMat(void *_this) {
+    if (g_FreeUpgradeSpirit) return true;
+    if (orig_AscendAncientWeapon_CheckMat != nullptr && _this != nullptr) return orig_AscendAncientWeapon_CheckMat(_this);
+    return false;
+}
+
+static bool (*orig_EvolveAncientWeapon_CheckMat)(void *) = nullptr;
+static bool hook_EvolveAncientWeapon_CheckMat(void *_this) {
+    if (g_FreeUpgradeSpirit) return true;
+    if (orig_EvolveAncientWeapon_CheckMat != nullptr && _this != nullptr) return orig_EvolveAncientWeapon_CheckMat(_this);
+    return false;
+}
+
+// #19 dump/dump_il2cpp.cs:320036  SH.Feature.E::AscendEquipmentCmd::CheckMaterial()
+//     dump/dump_il2cpp.cs:320788  SH.Feature.E::EvolveEquipmentCmd::CheckMaterial()
+//     dump/dump_il2cpp.cs:326791  SH.Feature.E::EquipmentUtilities::IsEnoughMaterialLevelUp(
+//                                     EquipmentCollectData, MainCharacterData, ConfigManager) -> bool
+// Same idea for set weapons / armor. The third one is static (no `_this`).
+static bool (*orig_AscendEquipment_CheckMaterial)(void *) = nullptr;
+static bool hook_AscendEquipment_CheckMaterial(void *_this) {
+    if (g_FreeUpgradeSet) return true;
+    if (orig_AscendEquipment_CheckMaterial != nullptr && _this != nullptr) return orig_AscendEquipment_CheckMaterial(_this);
+    return false;
+}
+
+static bool (*orig_EvolveEquipment_CheckMaterial)(void *) = nullptr;
+static bool hook_EvolveEquipment_CheckMaterial(void *_this) {
+    if (g_FreeUpgradeSet) return true;
+    if (orig_EvolveEquipment_CheckMaterial != nullptr && _this != nullptr) return orig_EvolveEquipment_CheckMaterial(_this);
+    return false;
+}
+
+static bool (*orig_IsEnoughMaterialLevelUp)(void *, void *, void *) = nullptr;
+static bool hook_IsEnoughMaterialLevelUp(void *equipmentCollectData, void *mainCharacterData,
+                                        void *configManager) {
+    if (g_FreeUpgradeSet) return true;
+    if (orig_IsEnoughMaterialLevelUp != nullptr)
+        return orig_IsEnoughMaterialLevelUp(equipmentCollectData, mainCharacterData, configManager);
+    return false;
+}
+
+// brief #12  dump/dump_il2cpp.cs:295228
+//     SH.Feature.CS::CharacterSelectionUtils::IsAvailableCreateFree(
+//         int groupId, UserData, ConfigManager) -> bool   [static]
+// The roster has no "owned" flag; this is the gate the character-selection UI
+// asks before it lets you create a character without paying. Types: the int is
+// a real int32 (not a pointer), the other two are classes.
+static bool (*orig_IsAvailableCreateFree)(int, void *, void *) = nullptr;
+static bool hook_IsAvailableCreateFree(int groupId, void *userData, void *configManager) {
+    if (g_UnlockAllCharacters) return true;
+    if (orig_IsAvailableCreateFree != nullptr)
+        return orig_IsAvailableCreateFree(groupId, userData, configManager);
+    return false;
+}
+
+// ---------------------------------------------------------------------------
 // SH.CB.HT.CheatTool bridge  (dump/dump_il2cpp.cs:155072)
 //
 // The instance lives in the static field SH.CO.U.ScriptableObjectData.HackTool
@@ -237,6 +351,11 @@ struct DripCheatSnapshot {
     bool  blockInputMonster;
     bool  turnOffTakeDmg;
     bool  viewID;
+    bool  enableExpOverriding;          // 0x49  / 155091
+    int   expOverridingValue;           // 0x4C  / 155092
+    bool  bypassCheckRandomSeed;        // 0xD6  / 155128
+    bool  overrideLegendaryRate;        // 0x132 / 155164
+    float legendaryRate;                // 0x134 / 155165
 };
 
 static DripCheatSnapshot g_CheatSnap = {};
@@ -264,6 +383,11 @@ static void DripCheatCapture(void *tool) {
     g_CheatSnap.blockInputMonster          = DripFieldGet<bool>(tool, DripCheat::BLOCK_INPUT_MONSTER);
     g_CheatSnap.turnOffTakeDmg             = DripFieldGet<bool>(tool, DripCheat::TURN_OFF_TAKE_DMG);
     g_CheatSnap.viewID                     = DripFieldGet<bool>(tool, DripCheat::VIEW_ID);
+    g_CheatSnap.enableExpOverriding        = DripFieldGet<bool>(tool, DripCheat::ENABLE_EXP_OVERRIDING);
+    g_CheatSnap.expOverridingValue         = DripFieldGet<int32_t>(tool, DripCheat::EXP_OVERRIDING_VALUE);
+    g_CheatSnap.bypassCheckRandomSeed      = DripFieldGet<bool>(tool, DripCheat::BYPASS_CHECK_RANDOM_SEED);
+    g_CheatSnap.overrideLegendaryRate      = DripFieldGet<bool>(tool, DripCheat::OVERRIDE_SHOP_CARD_LEGENDARY_RATE);
+    g_CheatSnap.legendaryRate              = DripFieldGet<float>(tool, DripCheat::SHOP_CARD_LEGENDARY_RATE);
     g_CheatSnap.valid = true;
     LOGI("CheatTool instance resolved: %p", tool);
 }
@@ -309,6 +433,20 @@ static void DripCheatSync() {
                           g_TimeOffset ? g_OffsetDays : g_CheatSnap.offsetDays);
     DripFieldSet<int32_t>(tool, DripCheat::OFFSET_HOURS,
                           g_TimeOffset ? g_OffsetHours : g_CheatSnap.offsetHours);
+
+    // #8 - the game's own exp override (level max for every character)
+    DripFieldSet<bool>(tool, DripCheat::ENABLE_EXP_OVERRIDING,
+                       g_LevelMaxAll ? true : g_CheatSnap.enableExpOverriding);
+    DripFieldSet<int32_t>(tool, DripCheat::EXP_OVERRIDING_VALUE,
+                          g_LevelMaxAll ? g_LevelMaxAllExp : g_CheatSnap.expOverridingValue);
+
+    // #17 - client-authoritative roll + forced legendary rate
+    DripFieldSet<bool>(tool, DripCheat::BYPASS_CHECK_RANDOM_SEED,
+                       g_GachaReward ? true : g_CheatSnap.bypassCheckRandomSeed);
+    DripFieldSet<bool>(tool, DripCheat::OVERRIDE_SHOP_CARD_LEGENDARY_RATE,
+                       g_GachaReward ? true : g_CheatSnap.overrideLegendaryRate);
+    DripFieldSet<float>(tool, DripCheat::SHOP_CARD_LEGENDARY_RATE,
+                        g_GachaReward ? g_GachaLegendaryRate : g_CheatSnap.legendaryRate);
 }
 
 // ---------------------------------------------------------------------------
@@ -373,6 +511,39 @@ static void DripInstallHooks() {
                    "CurrentKeyNow", 0, (dobby_dummy_func_t) hook_CurrentKeyNow, (dobby_dummy_func_t *) &orig_CurrentKeyNow);
     DripHookMethod(img, "SH.Key", "KeyData",
                    "ConsumeKey", 1, (dobby_dummy_func_t) hook_ConsumeKey, (dobby_dummy_func_t *) &orig_ConsumeKey);
+
+    // Second dump pass -----------------------------------------------------
+    // #7 ban surface
+    DripHookMethod(img, "Tower.Command", "ShowBannedPopupCmd",
+                   "Execute", 0, (dobby_dummy_func_t) hook_BannedPopup_Execute, (dobby_dummy_func_t *) &orig_BannedPopup_Execute);
+    DripHookMethod(img, "Tower.Signal", "OnBannedByBlacklistCmd",
+                   "Execute", 0, (dobby_dummy_func_t) hook_BannedBlacklist_Execute, (dobby_dummy_func_t *) &orig_BannedBlacklist_Execute);
+
+    // #15 element gate for cores / spheres
+    DripHookMethod(img, "SH.Feature.Sphere", "SphereUtils",
+                   "IsValidElementToEquip", 4, (dobby_dummy_func_t) hook_IsValidElementToEquip, (dobby_dummy_func_t *) &orig_IsValidElementToEquip);
+
+    // #18 spirit + ancient weapon material gates
+    DripHookMethod(img, "SH.Feature.Spirit.Command", "AscendSpiritCmd",
+                   "CheckEnoughMaterial", 0, (dobby_dummy_func_t) hook_AscendSpirit_CheckMat, (dobby_dummy_func_t *) &orig_AscendSpirit_CheckMat);
+    DripHookMethod(img, "SH.Feature.Spirit.Command", "EvolveSpiritCmd",
+                   "CheckEnoughMaterial", 0, (dobby_dummy_func_t) hook_EvolveSpirit_CheckMat, (dobby_dummy_func_t *) &orig_EvolveSpirit_CheckMat);
+    DripHookMethod(img, "SH.Feature.AncientWeapon", "AscendAncientWeaponCmd",
+                   "CheckEnoughMaterial", 0, (dobby_dummy_func_t) hook_AscendAncientWeapon_CheckMat, (dobby_dummy_func_t *) &orig_AscendAncientWeapon_CheckMat);
+    DripHookMethod(img, "SH.Feature.AncientWeapon", "EvolveAncientWeaponCmd",
+                   "CheckEnoughMaterial", 0, (dobby_dummy_func_t) hook_EvolveAncientWeapon_CheckMat, (dobby_dummy_func_t *) &orig_EvolveAncientWeapon_CheckMat);
+
+    // #19 set weapon / armor material gates
+    DripHookMethod(img, "SH.Feature.E", "AscendEquipmentCmd",
+                   "CheckMaterial", 0, (dobby_dummy_func_t) hook_AscendEquipment_CheckMaterial, (dobby_dummy_func_t *) &orig_AscendEquipment_CheckMaterial);
+    DripHookMethod(img, "SH.Feature.E", "EvolveEquipmentCmd",
+                   "CheckMaterial", 0, (dobby_dummy_func_t) hook_EvolveEquipment_CheckMaterial, (dobby_dummy_func_t *) &orig_EvolveEquipment_CheckMaterial);
+    DripHookMethod(img, "SH.Feature.E", "EquipmentUtilities",
+                   "IsEnoughMaterialLevelUp", 3, (dobby_dummy_func_t) hook_IsEnoughMaterialLevelUp, (dobby_dummy_func_t *) &orig_IsEnoughMaterialLevelUp);
+
+    // brief #12 character unlock gate
+    DripHookMethod(img, "SH.Feature.CS", "CharacterSelectionUtils",
+                   "IsAvailableCreateFree", 3, (dobby_dummy_func_t) hook_IsAvailableCreateFree, (dobby_dummy_func_t *) &orig_IsAvailableCreateFree);
 
     // get_MaxKey is not hooked, it is *called* from hook_CurrentKeyNow.
     orig_get_MaxKey = (int (*)(void *)) Il2CppGetMethodOffset(img, "SH.Key", "KeyData", "get_MaxKey", 0);

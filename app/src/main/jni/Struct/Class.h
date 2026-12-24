@@ -133,6 +133,11 @@ namespace DripCheat {
     constexpr size_t BLOCK_INPUT_MONSTER        = 0x12A; // 155160
     constexpr size_t TURN_OFF_TAKE_DMG          = 0x14C; // 155172
     constexpr size_t VIEW_ID                    = 0x14D; // 155173
+    constexpr size_t ENABLE_EXP_OVERRIDING      = 0x49;  // 155091
+    constexpr size_t EXP_OVERRIDING_VALUE       = 0x4C;  // 155092
+    constexpr size_t BYPASS_CHECK_RANDOM_SEED   = 0xD6;  // 155128
+    constexpr size_t OVERRIDE_SHOP_CARD_LEGENDARY_RATE = 0x132; // 155164
+    constexpr size_t SHOP_CARD_LEGENDARY_RATE   = 0x134; // 155165
 }
 
 // ---------------------------------------------------------------------------

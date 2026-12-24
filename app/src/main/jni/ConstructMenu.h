@@ -121,7 +121,7 @@ static void DripDrawCombat() {
 
 static void DripDrawPlayer() {
     ImGuiX::DripSection("CHARACTER");
-    ImGuiX::DripCheckbox("Max Level", &g_LevelMax);
+    ImGuiX::DripCheckbox("Max Level (display)", &g_LevelMax);
     if (g_LevelMax) {
         ImGui::Indent(10.0f * ImGuiX::GScale);
         ImGuiX::DripSliderInt("Level", &g_LevelMaxValue, 1, 999);
@@ -159,14 +159,42 @@ static void DripDrawProgression() {
     ImGuiX::DripSection("GACHA");
     ImGuiX::DripCheckbox("All Rarities On Gacha", &g_AllRarity);
     DripLabel("CheatTool.bypassSkillRarity (dump line 155108).");
+    ImGuiX::DripCheckbox("Change Reward With Gacha", &g_GachaReward);
+    if (g_GachaReward) {
+        ImGui::Indent(10.0f * ImGuiX::GScale);
+        ImGuiX::DripSlider("Legendary rate", &g_GachaLegendaryRate, 0.0f, 1.0f, "%.2f");
+        ImGui::Unindent(10.0f * ImGuiX::GScale);
+        DripLabel("bypassCheckRandomSeed 0xD6 + shopCardLegendaryRate 0x134 (client roll wins).");
+    }
+
+    ImGuiX::DripSection("LEVEL & UPGRADES");
+    ImGuiX::DripCheckbox("Level Max (real, via EXP override)", &g_LevelMaxAll);
+    if (g_LevelMaxAll) {
+        ImGui::Indent(10.0f * ImGuiX::GScale);
+        ImGuiX::DripSliderInt("EXP per gain", &g_LevelMaxAllExp, 1000, 99999999);
+        ImGui::Unindent(10.0f * ImGuiX::GScale);
+        DripLabel("CheatTool.expOverridingValue 0x4C (game's own exp override).");
+    }
+    ImGuiX::DripCheckbox("Free Ascend/Evolve - Spirit & Ancient Weapon", &g_FreeUpgradeSpirit);
+    DripLabel("4x CheckEnoughMaterial -> true (dump lines 316588, 316795, 373539, 373858).");
+    ImGuiX::DripCheckbox("Free Upgrade - Set Weapon & Armor", &g_FreeUpgradeSet);
+    DripLabel("IsEnoughMaterialLevelUp + Ascend/EvolveEquipment CheckMaterial.");
 }
 
 static void DripDrawUnlock() {
     ImGuiX::DripSection("UNLOCKS");
     ImGuiX::DripCheckbox("Unlock All Costume Colours", &g_UnlockAllCostume);
     DripLabel("CostumeData.IsUnlockedColor -> true.");
+    ImGuiX::DripCheckbox("Unlock All Characters (free create)", &g_UnlockAllCharacters);
+    DripLabel("CharacterSelectionUtils.IsAvailableCreateFree -> true (dump line 295228).");
     ImGuiX::DripCheckbox("Unlock All Features", &g_UnlockAllFeatures);
     DripLabel("FeatureUnlockedData.HasUnlocked -> true.");
+
+    ImGuiX::DripSection("ACCOUNT");
+    ImGuiX::DripCheckbox("UnBanned Menu (no ban screen)", &g_Unbanned);
+    DripLabel("ShowBannedPopupCmd / OnBannedByBlacklistCmd never execute.");
+    ImGuiX::DripCheckbox("Core: any element equippable", &g_CoreAllElements);
+    DripLabel("SphereUtils.IsValidElementToEquip -> true.");
 
     ImGuiX::DripSection("DEVELOPER");
     ImGuiX::DripCheckbox("Developer Mode (show ids)", &g_DevMode);
@@ -265,6 +293,8 @@ static void DripDrawMainWindow() {
             g_LevelMax = g_SetPlaytime = g_UnlimitedKeys = g_TimeOffset = false;
             g_UnlockAllMaps = g_AllRarity = g_UnlockAllCostume = g_UnlockAllFeatures = false;
             g_DevMode = false;
+            g_Unbanned = g_LevelMaxAll = g_CoreAllElements = g_UnlockAllCharacters = false;
+            g_GachaReward = g_FreeUpgradeSpirit = g_FreeUpgradeSet = false;
         }
         ImGui::Dummy(ImVec2(0.0f, 4.0f * s));
 

@@ -141,7 +141,7 @@ names it `Base-<package>-<version>-mod.apk`. That build proves the pipeline
 | Path | Purpose |
 |------|---------|
 | `tools/mine.sh` | dump indexer / verifier / HOOKS.md generator (`index`, `find`, `unity-check`, `verify`, `gen`, `all`) |
-| `tools/features.tsv` | the 27 feature candidates → dump evidence (SHIP / DEFER / KOSONG) |
+| `tools/features.tsv` | the 27 feature candidates → dump evidence (21 ship, 2 KOSONG, 4 deferred) |
 | `tools/inject_manifest.py` | points `<application>` at the loader, sets `extractNativeLibs` |
 | `tools/Loader.smali.tpl` | smali template of `com.drip.client.Loader` (`System.loadLibrary("anogs")`) |
 | `app/src/main/jni/` | the payload: `Main.cpp`, `Hook.h`, `Struct/Class.h`, `ConstructMenu.h`, `Misc.h` |

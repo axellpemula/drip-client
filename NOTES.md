@@ -51,40 +51,52 @@ prints exactly this, and CI runs it.
 
 ## 2. Features that were DROPPED (and why)
 
-17 of the 27 candidates ship. The 12 that do not are listed here with the
-reason, and again in HOOKS.md section B. Nothing is stubbed, nothing is a
-placeholder — a feature is either a real hook / a real field write, or it is
-not in the menu at all.
+**21 of the 27 requested features now ship** (15 from the first pass + 6 from a
+second, much deeper pass), and **6 remain** (2 `KOSONG`, 4 deferred).
+`HOOKS.md` section A therefore lists **24 shipped rows**: the 21 features, the 2
+infrastructure hooks (`Input.GetTouch`, `Time.set_timeScale`) and one extra
+surface that is not in the brief but gates everything else
+(`FeatureUnlockedData.HasUnlocked`).
 
-| # | Feature | Verdict | Root cause |
-|---|---------|---------|------------|
-| 7 | UnBanned Menu | KOSONG | `EntrySystem.Model.LocalBanData` has exactly two fields (`bannedReason` line 103290, `enableBanLocal` line 103291) and **no** method with an RVA. There is no ban-check function to hook; writing `enableBanLocal=false` would be a blind field write into a save object we cannot reach (no static accessor). |
-| 8 | Level Max All Set | KOSONG | Duplicate of #21 — the game has one `GetLevel()/SetLevel(float)` pair on `MainCharacterData`. Kept as one row instead of two identical hooks. |
-| 9 | Core Menu | KOSONG | No "core menu" type in the dump. The only `Core` surface is `ConvertCoreToEquipmentRandomSeedData`, a random-seed key, not a menu. |
-| 15 | Core All Elements Equipped | KOSONG | No equip-validation method for cores. `StatsComponent.elementStatsTypes` is a `private static List<StatsType>` (line 164666); faking it needs managed-array construction, which is a crash risk with no verifiable payoff. |
-| 16 | Orb Level 999 | KOSONG | `SH.Feature.Sphere.SphereData` exposes only `get_IsInitedSphere / get_EnteredFeature / OnInitSphere / OnEnterFeature`. No orb level getter, no setter, no roll method. |
-| 17 | Change Reward With Gacha | KOSONG | Reward rows are produced inside `GachaEventLayerInfo` / `GachaEventConfig.GetGachaEventLayerInfo` (config objects returned by value). No override entry point with an RVA. |
-| 18 | Free upgrade/ascend/evo — ancient weapon & spirit | DEFER | `AscendSpiritLogic`, `EvolveSpiritLogic`, `AbsPowerUpSpiritLogic` exist, but the cost check is inside virtual methods whose bodies the dump does not contain. Picking a slot to override would be a guess; a wrong guess is a crash in the shop UI. |
-| 19 | Free upgrade/ascend/evo — set weapon & armor | DEFER | Same as 18, plus the spend path runs through a `Command` (`EquipmentAscendInfo`, `EquipmentEvolveInfo` are configs) that is synced with the server — hooking it blind risks a desync instead of a free upgrade. |
-| 26 | Unlimited Tickets | DEFER | The only accessors are `GachaEventData.GetCurrentTicket()` / `FortuneBox2EventData.GetCurrentTicket()` returning **`ProtectedInt`** (obfuscated struct, line 272287). Returning a fabricated `ProtectedInt` means re-implementing the game's value obfuscation — a wrong value turns into an infinite loop or a crash inside the crypto accessor. |
-| 27 | Free Shop Ancient Opals | DEFER | Currency is `ResourceData.Value` → `ProtectedInt` (lines 102029 / 102892) and is re-validated server-side by `ResourceDataExtension.ValueValidated`. Same obfuscation problem as 26. |
-| 28 | Auto Tier/Ascended Set | DEFER | Technically `CheatTool.overrideSpheres` (`List<SphereOverrideProfile>`, offset 0x138) + `enableOverrideSphere` (0x123) would do it, but it needs a managed `List<SphereOverrideProfile>` allocated from native code. Highest crash risk of the whole list — deferred on purpose. |
-| 29 | Select Substat Type With Max Level | KOSONG | Sub-stat containers (`AncientWeaponSubStatInfo`, `AncientWeaponSubStatContainer`) exist as data/views only. No roll/substat-selection method with an RVA. |
+The brief numbering is kept below, with the `tools/features.tsv` id in brackets
+because the two drifted apart in the first pass (e.g. brief #8 "level max
+characters" is tsv #21, brief #12 "unlock all characters" is tsv #30).
 
-Two more notes on the "shipped" side, because they are compromises rather than
-the literal wording of the brief:
+### 2a. Second pass — the six that the first pass got wrong
 
-* **#4 "invisible / enemy not attacking"** ships as `CheatTool.blockInputMonster`
-  (monsters stop receiving input). The dump has no AI sight/aggro check with a
-  stable signature, and "make the player mesh invisible" would be a renderer
-  hack with nothing to verify against.
-* **#3 "instant win"** ships as `CheatTool.enableMonsterInstantDeath` (monsters
-  die on spawn) instead of calling `DungeonEffectGoNextStageSystem.Win()`
-  (line 154965, real RVA). Calling a method on a game object we cannot
-  legitimately obtain an instance of would be a null-pointer crash; killing the
-  monsters reaches the same result through the game's own win condition.
+The first pass searched for *what a cheat menu would call* those features
+(`CanUpgrade`, `TryAscend`, `IsBanned`, `GetOrbLevel`, `Roll`, …). The second
+pass searched the game's own vocabulary (`CheckEnoughMaterial`, `CheckMaterial`,
+`IsValidElementToEquip`, `ShowBannedPopupCmd`, `bypassCheckRandomSeed`) over the
+whole 143 067-method index. All six have a **single, unique, hookable** method
+or an already-dumped `CheatTool` field; three of them are one-line `return true`
+hooks with no parameters at all, i.e. the lowest-risk hook shape that exists.
 
----
+| # | Feature | What the second pass found | Verdict |
+|---|---------|---------------------------|---------|
+| 7 | UnBanned Menu | `Tower.Command.ShowBannedPopupCmd::Execute()` — RVA **0x216EF98**, dump line 35680 — and `Tower.Signal.OnBannedByBlacklistCmd::Execute()` — RVA **0x2164E14**, dump line 33542. Both are 0-parameter commands: the ban *screen* is just a command, so a command that never runs never shows it. (The old note "no ban-check method" was true but irrelevant — the popup is the hook point.) | **SHIP** |
+| 8 | Level Max All Set | The game ships `CheatTool.enableExpOverriding` (**0x49**, line 155091) + `CheatTool.expOverridingValue` (**0x4C**, line 155092). That is the developer's own "give max exp" switch, so every character levels up through the normal path — no `SetLevel(999)` written into a save file, no level table overrun. | **SHIP** (cheat flag) |
+| 15 | Core All Elements Equipped | `SH.Feature.Sphere.SphereUtils::IsValidElementToEquip(SphereId, EquipmentConfigId, CharacterId, ConfigManager)` — RVA **0x280FBEC**, dump line 219544, `static bool`, unique. All three ids are classes, so a pointer pass-through signature is ABI-correct. Returning `true` removes the element restriction on socketing a core/sphere. The old note ("needs a managed static list") was looking at the wrong thing entirely. | **SHIP** |
+| 17 | Change Reward With Gacha | `CheatTool.bypassCheckRandomSeed` (**0xD6**, line 155128) makes the client's own RNG authoritative instead of the server seed (`ShopCardGenerateLogic::UpdateSeed(bool, ...)`, dump line 231617), and `CheatTool.overrideShopCardLegendaryRate` (**0x132**) + `shopCardLegendaryRate` (**0x134**) forces the legendary branch that `ShopCardGenerateLogic::GetLegendaryPoolLogic` (RVA 0x287D69C) returns. Both are the game's own switches. | **SHIP** (cheat flags) |
+| 18 | Free upgrade/ascend/evo — ancient weapon & spirit | Four `private bool CheckEnoughMaterial()` gates, each with a real RVA and exactly one overload: `SH.Feature.Spirit.Command.AscendSpiritCmd` **0x1EF5EC4** (316588), `EvolveSpiritCmd` **0x1EF69FC** (316795), `SH.Feature.AncientWeapon.AscendAncientWeaponCmd` **0x2072D7C** (373539), `EvolveAncientWeaponCmd` **0x2073C5C** (373858). Returning `true` skips the material requirement; it does not create items. The first pass searched for `AscendSpiritLogic` (a *logic* class) and concluded "no IL in the dump" — the commands were two lines below it in the index. | **SHIP** |
+| 19 | Free upgrade/ascend/evo — set weapon & armor | `SH.Feature.E.EquipmentUtilities::IsEnoughMaterialLevelUp(EquipmentCollectData, MainCharacterData, ConfigManager)` — RVA **0x1F33F34** (326791), plus `AscendEquipmentCmd::CheckMaterial()` **0x1F06AA8** (320036) and `EvolveEquipmentCmd::CheckMaterial()` **0x1F0A11C** (320788). Same pattern, and it also answers the "server-synced Command" worry: we never touch the spend path, only the check in front of it. | **SHIP** |
+
+### 2b. Still not shipped — 6 features
+
+These six are the honest residue. For each one the table names the exact place
+the feature would have to land, so nothing is hand-waved as "later".
+
+| # | Feature | Verdict | Evidence and reason |
+|---|---------|---------|---------------------|
+| 9 | Core Menu | KOSONG | The label does not map to an API: every `Core` class in the dump is the sphere-core *conversion* flow (`ConvertCoreToEquipmentCmd`, dump line 217982). There is no core menu, core tab or core toggle to switch on. What the label is usually after — cores that fit anywhere, cores that upgrade for free — is covered by #15 and #19. |
+| 16 | Orb Level 999 | KOSONG | There is no orb and no level to raise. `SphereCollectData` (dump line 218242) has exactly three fields — `collectId` 0x10, `si` 0x18, `isNew` 0x20 — and every one of the 225 sphere/orb classes was scanned for `Level`/`Exp`: the only hits are config `Tier`/`Rarity` enums (`SphereGenerateSlotInfo.get_Tier`, `SphereRarityInfo`) which are not numbers a menu can set to 999. |
+| 26 | Unlimited Tickets | DEFER | The surface exists and is now precisely known: `SH.Feature.GachaEvent.GachaEventData::GetCurrentTicket()` RVA **0x29A6F1C** (dump line 272287) returns **`EntrySystem.ProtectedInt`**, which is a *class* wrapping a **string** (`string v; // 0x0`, dump line 102895), not a struct. The way in is its public `static ProtectedInt Parse(int)` (RVA **0x23ADB20**, dump line 102921) — but a hook would have to hand the game a GC-managed object it does not own, and there is no way to prove on this machine that the IL2CPP Boehm GC keeps it alive. Wrong guess = crash in the gacha UI. Needs one run on a device. |
+| 27 | Free Shop Ancient Opals | DEFER | Every purchase funnels through `SH.Feature.U.CheckAndConsumeResourcesCmd::Execute()` (**0x28DB648**, dump line 244095), which dispatches on `ResourcesType` (ancient opals are `ConsumeAncientOpalSignal`, field 0xC8 of that command, dump line 243827). That method has **no** bool sub-check to flip — it checks *and* consumes in one pass and emits the success signal. Swallowing it would break the purchase (no reward, no signal) instead of making it free. The any-element gate for cores (#15) and free upgrades (#19) are the parts of "shop economy" that do have a clean seam. |
+| 28 | Auto Tier/Ascended Set | DEFER | The exact switch is `CheatTool.enableOverrideSphere` (**0x123**, line 155153) + `CheatTool.overrideSpheres` (**0x138**, line 155166) — a `List<SphereOverrideProfile>` whose element type is fully known and POD (`enable` 0x10, `rarity` 0x14, `setId` 0x18, `setSlot` 0x1C, `socket` 0x20, dump line 155195). What is missing is not knowledge but an allocator: filling that list needs a managed `List<T>` created from native code, which this template has no API for (`Il2CppGetMethodOffset` only resolves named methods; `List<SphereOverrideProfile>` is a generic instantiation). A guarded "mutate element 0 if the list is not empty" variant is possible, but it would silently do nothing on a build where the asset ships an empty list — worse than not shipping it. |
+| 29 | Select Substat Type With Max Level | DEFER | The reroll system is in the dump and the seam is known: `SH.Feature.UTS.RerollSystem.StatTypePicker::PickMultipleStatTypes(List<StatTypeChoose>, int)` RVA **0x1F94C88** (dump line 339287), with the picked type stored in `StatTypeChoose.Value` (**0x14**) and its weight in `AttributionRate` (**0x18**), dump lines 339343-339345. Rewriting the result means walking a `List<T>` (`_items`/`_size`) and a managed array from native code; together with `CheatTool.bypassCheckRandomSeed` (0xD6) it would be client-authoritative, which is exactly the kind of thing that must be tried on a device before it ships. |
+
+Notes on the "shipped" side that are compromises rather than the literal wording
+of the brief (unchanged from the first pass):
 
 ## 3. Offsets that came out as 0
 
@@ -191,6 +203,36 @@ logged the same way if missing (it is only *called*, not hooked).
     other ABIs are a guaranteed link error. `compileSdk 29 / targetSdk 29 /
     minSdk 19` untouched.
 
+13. **"Free" means the gate, not the item.** All six second-pass features either
+    flip a boolean the game itself honours (`CheatTool` flags) or answer a
+    `bool` material/element gate with `true`. Nothing is granted that the game
+    did not already have a path for: no item is created, no currency is written,
+    no save field is forced. If the game's own command then decides to add the
+    item, the save+load controller persists it as usual. That is why #18/#19 use
+    `CheckEnoughMaterial`/`CheckMaterial` and *not* the spend path or
+    `CheckAndConsumeResourcesCmd`.
+
+14. **The ban bypass is two commands, not a memory patch.** `ShowBannedPopupCmd`
+    and `OnBannedByBlacklistCmd` both derive from `Command` and both have a
+    0-argument `Execute()`; the hook returns before the original. This is a
+    client-side screen bypass only (the account state on the server is
+    untouched) — it is recorded as such so nobody expects it to un-ban an
+    account.
+
+15. **Gacha (#17) rides on the game's own "trust the client" switch.**
+    `bypassCheckRandomSeed` exists because the developers needed to test rolls
+    offline; with it on, `ShopCardGenerateLogic` uses the local `IRandom`
+    (`ShopCardGenerateLogic.random`, field 0x10, dump line 231606) instead of the
+    seeded server roll. The legendary rate is then a plain float the game reads
+    (`shopCardLegendaryRate` 0x134). Side effect to know about: with the seed
+    check bypassed, a roll the server disagrees with is a roll the server may
+    reject later — the exact behaviour is on the "must be tested on a device"
+    list.
+
+16. **`forEnableCheckHack` is deliberately never touched.** `CheatTool` carries a
+    hack-detection arming flag (0x124). None of the 23 hooks write it, and the
+    Developer Mode row (#22) uses `viewID` (0x14D) instead.
+
 ---
 
 ## 5. Build-pipeline decisions (GATE 4)
@@ -251,9 +293,12 @@ The APK is 1.19 GB (the game's own assets), which drives most of these calls:
   Re-run `tools/mine.sh verify` after refreshing `dump/`.
 * **`Stats.get_BakedFloatValue` multipliers are global** (player *and* monsters),
   see trade-off 3.
-* **IL2CPP inlining.** Small getters can be inlined by IL2CPP at build time; a
-  hooked getter then only covers the call sites that were not inlined. This is
-  why every feature also has a game-side flag where one exists.
+* **IL2CPP inlining.** Small getters and small `bool` gates can be inlined by
+  IL2CPP at build time; a hooked method then only covers the call sites that were
+  not inlined. This is why #18/#19 are backed by *two* layers where possible
+  (the command's own `CheckMaterial`/`CheckEnoughMaterial` and, for set gear,
+  the static `EquipmentUtilities.IsEnoughMaterialLevelUp`), and why every
+  feature that has a game-side flag uses the flag instead of only the hook.
 * **No runtime verification was possible in this environment** (no Android
   device, no game binary). Everything above is verified against the dump and by
   a green CI build + `apksigner verify`, not by playing the game.

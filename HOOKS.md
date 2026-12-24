@@ -42,6 +42,20 @@ declaration, so there is no method RVA for those rows).
 | 23 | Unlock All Features | `FeatureUnlockedData.HasUnlocked()` | hook | `Assembly-CSharp.dll / SH.Feature.FU` | `1` | `bool` | `dump/dump_il2cpp.cs:277876` | `0x29CD94C` |
 | 24 | Menu Touch Input | `Input.GetTouch()` | hook | `UnityEngine.InputLegacyModule.dll / UnityEngine` | `1` | `Touch` | `dump/dump_il2cpp.cs:710941` | `0x40C1828` |
 | 25 | Game Speed | `Time.set_timeScale()` | hook | `UnityEngine.CoreModule.dll / UnityEngine` | `1` | `void` | `dump/dump_il2cpp.cs:599391` | `0x407C2E0` |
+| 7 | UnBanned Menu | `ShowBannedPopupCmd.Execute()` | hook | `Assembly-CSharp.dll / Tower.Command` | `0` | `void` | `dump/dump_il2cpp.cs:35680` | `0x216EF98` |
+| 7 | UnBanned Menu | `OnBannedByBlacklistCmd.Execute()` | hook | `Assembly-CSharp.dll / Tower.Signal` | `0` | `void` | `dump/dump_il2cpp.cs:33542` | `0x2164E14` |
+| 8 | Level Max All Set | `CheatTool.enableExpOverriding` | cheat | `Assembly-CSharp.dll / SH.CB.HT` | - | - | dump/dump_il2cpp.cs:155091 | - |
+| 15 | Core All Elements Equipped | `SphereUtils.IsValidElementToEquip()` | hook | `Assembly-CSharp.dll / SH.Feature.Sphere` | `4` | `bool` | `dump/dump_il2cpp.cs:219544` | `0x280FBEC` |
+| 17 | Change Reward With Gacha | `CheatTool.bypassCheckRandomSeed` | cheat | `Assembly-CSharp.dll / SH.CB.HT` | - | - | dump/dump_il2cpp.cs:155128 | - |
+| 17 | Change Reward With Gacha | `CheatTool.overrideShopCardLegendaryRate` | cheat | `Assembly-CSharp.dll / SH.CB.HT` | - | - | dump/dump_il2cpp.cs:155164 | - |
+| 18 | Free Upgrade/Ascend/Evolve Ancient Weapon & Spirit | `AscendSpiritCmd.CheckEnoughMaterial()` | hook | `Assembly-CSharp.dll / SH.Feature.Spirit.Command` | `0` | `bool` | `dump/dump_il2cpp.cs:316588` | `0x1EF5EC4` |
+| 18 | Free Upgrade/Ascend/Evolve Ancient Weapon & Spirit | `EvolveSpiritCmd.CheckEnoughMaterial()` | hook | `Assembly-CSharp.dll / SH.Feature.Spirit.Command` | `0` | `bool` | `dump/dump_il2cpp.cs:316795` | `0x1EF69FC` |
+| 18 | Free Upgrade/Ascend/Evolve Ancient Weapon & Spirit | `AscendAncientWeaponCmd.CheckEnoughMaterial()` | hook | `Assembly-CSharp.dll / SH.Feature.AncientWeapon` | `0` | `bool` | `dump/dump_il2cpp.cs:373539` | `0x2072D7C` |
+| 18 | Free Upgrade/Ascend/Evolve Ancient Weapon & Spirit | `EvolveAncientWeaponCmd.CheckEnoughMaterial()` | hook | `Assembly-CSharp.dll / SH.Feature.AncientWeapon` | `0` | `bool` | `dump/dump_il2cpp.cs:373858` | `0x2073C5C` |
+| 19 | Free Upgrade/Ascend/Evolve Set Weapon & Armor | `EquipmentUtilities.IsEnoughMaterialLevelUp()` | hook | `Assembly-CSharp.dll / SH.Feature.E` | `3` | `bool` | `dump/dump_il2cpp.cs:326791` | `0x1F33F34` |
+| 19 | Free Upgrade/Ascend/Evolve Set Weapon & Armor | `AscendEquipmentCmd.CheckMaterial()` | hook | `Assembly-CSharp.dll / SH.Feature.E` | `0` | `bool` | `dump/dump_il2cpp.cs:320036` | `0x1F06AA8` |
+| 19 | Free Upgrade/Ascend/Evolve Set Weapon & Armor | `EvolveEquipmentCmd.CheckMaterial()` | hook | `Assembly-CSharp.dll / SH.Feature.E` | `0` | `bool` | `dump/dump_il2cpp.cs:320788` | `0x1F0A11C` |
+| 30 | Unlock All Characters (free create) | `CharacterSelectionUtils.IsAvailableCreateFree()` | hook | `Assembly-CSharp.dll / SH.Feature.CS` | `3` | `bool` | `dump/dump_il2cpp.cs:295228` | `0x2A68E2C` |
 
 Notes per shipped feature:
 
@@ -62,6 +76,20 @@ Notes per shipped feature:
 * **23. Unlock All Features** — Returns true for every FeatureName; this is what opens the gated menus (ancient weapon, spirit, tower...) locally.
 * **24. Menu Touch Input** — Infrastructure hook: the menu needs touch coordinates. NOT in dump_unity.cs (empty Input class there) - only dump_il2cpp.cs has it, see tools/mine.sh unity-check.
 * **25. Game Speed** — Multiplies the value the game asks for (value * factor) so pause (0) stays pause. Image is UnityEngine.CoreModule.dll, NOT UnityEngine.dll as the old Free Fire code assumed.
+* **7. UnBanned Menu** — The ban popup is a command: skipping Execute means the popup never opens. 1 of 2.
+* **7. UnBanned Menu** — Second half of the same bypass: the blacklist handler never runs.
+* **8. Level Max All Set** — The game's own exp override (0x49 + expOverridingValue 0x4C) pushes every character to max level; safer than writing SetLevel(999) into the save.
+* **15. Core All Elements Equipped** — IsValidElementToEquip(SphereId, EquipmentConfigId, CharacterId, ConfigManager) is the element gate for socketing a core/sphere; true = any element fits.
+* **17. Change Reward With Gacha** — Makes the client's own RNG authoritative instead of the server seed, so the roll the client shows is the roll that is kept.
+* **17. Change Reward With Gacha** — Plus shopCardLegendaryRate 0x134 (slider): the reward pool is forced to the legendary branch (ShopCardGenerateLogic.GetLegendaryPoolLogic).
+* **18. Free Upgrade/Ascend/Evolve Ancient Weapon & Spirit** — Spirit ascend material gate; true = the ascend button works with an empty bag.
+* **18. Free Upgrade/Ascend/Evolve Ancient Weapon & Spirit** — Spirit evolve material gate (same pattern).
+* **18. Free Upgrade/Ascend/Evolve Ancient Weapon & Spirit** — Ancient weapon ascend material gate.
+* **18. Free Upgrade/Ascend/Evolve Ancient Weapon & Spirit** — Ancient weapon evolve material gate.
+* **19. Free Upgrade/Ascend/Evolve Set Weapon & Armor** — Static gate used by the level-up path of set weapons and armor (returns bool, 3 params).
+* **19. Free Upgrade/Ascend/Evolve Set Weapon & Armor** — Ascend gate of the equipment command itself.
+* **19. Free Upgrade/Ascend/Evolve Set Weapon & Armor** — Evolve gate of the equipment command itself.
+* **30. Unlock All Characters (free create)** — Brief #12 (unlock all characters): the roster has no owned flag, the free-create gate IsAvailableCreateFree(groupId, UserData, ConfigManager) is the unlock surface.
 
 ## B. Candidate features NOT shipped (KOSONG / deferred)
 
@@ -73,15 +101,9 @@ runtime verification.
 
 | # | Feature | Status | Why |
 |---|---------|--------|-----|
-| 7 | UnBanned Menu | KOSONG | Only two data fields exist (bannedReason line 103290, enableBanLocal line 103291) and no ban-check method with an RVA; there is nothing legitimate to hook. |
-| 8 | Level Max All Set | KOSONG | No separate API - it is the same GetLevel/SetLevel pair as feature 21, so it is merged instead of duplicated. |
-| 9 | Core Menu | KOSONG | The dump has no "core menu" type. The only "Core" surface is ConvertCoreToEquipmentRandomSeedData (a random-seed key), which is not a menu toggle. |
-| 15 | Core All Elements Equipped | KOSONG | No equip-validation method for cores in the dump; StatsComponent.elementStatsTypes is a private static list, writing it needs managed-array construction. |
-| 16 | Orb Level 999 | KOSONG | SphereData only exposes OnInitSphere/OnEnterFeature/get_IsInitedSphere - no orb level accessor, no setter, no getter. |
-| 17 | Change Reward With Gacha | KOSONG | Reward generation is inside GachaEventLayerInfo/GetGachaEventLayerInfo (config objects); no override entry point with an RVA. |
-| 18 | Free Upgrade/Ascend/Evolve Ancient Weapon & Spirit | DEFER | AscendSpiritLogic / EvolveSpiritLogic exist, but their cost check is internal (no IL in the dump) so a "free" hook would be a guess about which virtual slot to override. Deferred until the APK can be tested on a device. |
-| 19 | Free Upgrade/Ascend/Evolve Set Weapon & Armor | DEFER | Same reason as 18: costs live in config objects and the spend path is a Command (server-synced), so hooking it blind risks a desync instead of a free upgrade. |
-| 26 | Unlimited Tickets | DEFER | The only accessor is GetCurrentTicket() returning ProtectedInt (obfuscated struct, line 272287). Returning a fabricated ProtectedInt means re-implementing the game's crypto; deferred. |
-| 27 | Free Shop Ancient Opals | DEFER | Currency is ResourceData.Value -> ProtectedInt (line 102029/102892) and is validated server-side (ResourceDataExtension.ValueValidated). Deferred. |
-| 28 | Auto Tier/Ascended Set | DEFER | CheatTool.overrideSpheres (List<SphereOverrideProfile>, offset 0x138) + enableOverrideSphere (0x123) could do it, but it needs a managed List<SphereOverrideProfile> to be allocated from native code. Deferred: highest crash risk of all candidates. |
-| 29 | Select Substat Type With Max Level | KOSONG | Sub-stat containers exist as data/config views only; no roll/substat-selection method with an RVA in the dump. |
+| 9 | Core Menu | KOSONG | Label is ambiguous and the dump has no core-menu type: every Core class is the sphere core conversion flow (ConvertCoreToEquipmentCmd at 217982); core actions ship through 15/19/28 instead of a separate menu. |
+| 16 | Orb Level 999 | KOSONG | No orb and no sphere level exists: SphereCollectData holds only collectId 0x10, si 0x18, isNew 0x20 and SphereProcess has quantity only. There is no level field or getter to set in all 225 sphere classes. |
+| 26 | Unlimited Tickets | DEFER | Surface exists but returns class ProtectedInt (string-backed, 102892) so a hook must return a GC object; ProtectedInt.Parse(int) 0x23ADB20 is the way in, needs a device to prove the GC keeps it alive. |
+| 27 | Free Shop Ancient Opals | DEFER | One Execute (0x28DB648) dispatches every currency (incl. ConsumeAncientOpalSignal 0xC8) and has no bool check to flip; skipping it would break the purchase instead of making it free. |
+| 28 | Auto Tier/Ascended Set | DEFER | enableOverrideSphere 0x123 + overrideSpheres 0x138 (List of SphereOverrideProfile: enable/rarity/setId/setSlot/socket) needs a managed List to be allocated from native code. |
+| 29 | Select Substat Type With Max Level | DEFER | The reroll picker is StatTypePicker.PickMultipleStatTypes(List, int) and the picked type is StatTypeChoose.Value 0x14; rewriting the returned list needs native List/array walking, so it waits for a device. |

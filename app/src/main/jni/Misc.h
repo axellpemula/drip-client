@@ -54,6 +54,17 @@ float g_AttackSpeedMul = 3.0f;
 bool  g_StatsScale = false;
 float g_StatsScaleMul = 5.0f;
 
+// --- Re-audited feature set (second dump pass) ----------------------------
+bool  g_Unbanned = false;              // #7  ShowBannedPopupCmd / OnBannedByBlacklistCmd
+bool  g_LevelMaxAll = false;           // #8  CheatTool.enableExpOverriding
+int   g_LevelMaxAllExp = 99999999;     //     CheatTool.expOverridingValue
+bool  g_CoreAllElements = false;       // #15 SphereUtils.IsValidElementToEquip
+bool  g_GachaReward = false;           // #17 bypassCheckRandomSeed + legendary rate
+float g_GachaLegendaryRate = 1.0f;     //     CheatTool.shopCardLegendaryRate
+bool  g_FreeUpgradeSpirit = false;     // #18 AscendSpirit/EvolveSpirit/Ascend+EvolveAncientWeapon
+bool  g_FreeUpgradeSet = false;        // #19 IsEnoughMaterialLevelUp + Ascend/EvolveEquipment
+bool  g_UnlockAllCharacters = false;   // brief #12 CharacterSelectionUtils.IsAvailableCreateFree
+
 // --- Player ---------------------------------------------------------------
 bool  g_LevelMax = false;             // MainCharacterData.GetLevel
 int   g_LevelMaxValue = 999;          // float in the dump, int in the UI
