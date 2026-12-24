@@ -89,10 +89,22 @@ jobs:
           ls "$SDK"
           command -v sdkmanager || ls "$SDK/cmdline-tools" || true
 
+      # sdkmanager from cmdline-tools/latest refuses to run on JDK 11, while AGP 7.4.2
+      # refuses to run on 17+. So: JDK 17 for the SDK step only, JDK 11 for Gradle.
       - name: Install SDK packages + accept licenses
         run: |
           set -euo pipefail
           SDK="${ANDROID_HOME}"
+          JDK17="$(ls -d /usr/lib/jvm/*17* 2>/dev/null | head -1 || true)"
+          if [ -z "$JDK17" ]; then
+            sudo apt-get update -qq
+            sudo apt-get install -y openjdk-17-jdk-headless
+            JDK17="$(ls -d /usr/lib/jvm/*17* | head -1)"
+          fi
+          echo "sdk-manager JDK: $JDK17"
+          export JAVA_HOME="$JDK17"
+          export PATH="$JAVA_HOME/bin:$PATH"
+          java -version
           (yes | sdkmanager --sdk_root="$SDK" --licenses > /dev/null) || true
           sdkmanager --sdk_root="$SDK" --install "platforms;android-29" "build-tools;34.0.0" "ndk;25.2.9519653"
           ls "$SDK/ndk"
