@@ -60,15 +60,43 @@ jobs:
           distribution: temurin
           java-version: '11'
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
+      # Everything a `run:` step prints is also appended to $RUNNER_TEMP/build.log so
+      # the failure reporter at the bottom can publish it (cloud log URLs are not
+      # always reachable from the builder). No `set -x`: nothing is echoed verbatim.
+      - name: Prepare log capture
+        run: |
+          set -euo pipefail
+          printf '%s\n' 'exec > >(tee -a "$RUNNER_TEMP/build.log") 2>&1' > "$RUNNER_TEMP/bash_env.sh"
+          echo "BASH_ENV=$RUNNER_TEMP/bash_env.sh" >> "$GITHUB_ENV"
+          echo "log capture armed"
+
+      # The ubuntu-latest image already ships the Android command line tools; we
+      # only point at them instead of relying on a third-party setup action.
+      - name: Locate the Android SDK
+        run: |
+          set -euo pipefail
+          SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          if [ ! -d "$SDK" ]; then
+            echo "::error::no Android SDK found at $SDK"
+            exit 1
+          fi
+          echo "ANDROID_HOME=$SDK" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK" >> "$GITHUB_ENV"
+          for d in "$SDK/cmdline-tools/latest/bin" "$SDK/cmdline-tools/bin" "$SDK/platform-tools"; do
+            if [ -d "$d" ]; then echo "$d" >> "$GITHUB_PATH"; fi
+          done
+          echo "sdk root: $SDK"
+          ls "$SDK"
+          command -v sdkmanager || ls "$SDK/cmdline-tools" || true
 
       - name: Install SDK packages + accept licenses
         run: |
           set -euo pipefail
-          (yes | sdkmanager --licenses > /dev/null) || true
-          sdkmanager --install "platforms;android-29" "build-tools;34.0.0" "build-tools;30.0.3" "ndk;25.2.9519653"
-          ls "${ANDROID_HOME}/ndk"
+          SDK="${ANDROID_HOME}"
+          (yes | sdkmanager --sdk_root="$SDK" --licenses > /dev/null) || true
+          sdkmanager --sdk_root="$SDK" --install "platforms;android-29" "build-tools;34.0.0" "ndk;25.2.9519653"
+          ls "$SDK/ndk"
+          ls "$SDK/build-tools"
 
       - name: Verify HOOKS.md against the dump (GATE 1 gate)
         run: |
@@ -323,3 +351,15 @@ jobs:
           fail_on_unmatched_files: true
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Report failure log (commit comment)
+        if: failure()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -uo pipefail
+          LOG="$RUNNER_TEMP/build.log"
+          if [ ! -s "$LOG" ]; then echo "no captured log"; exit 0; fi
+          BODY=$(tail -c 45000 "$LOG" | tr -d '\r')
+          printf '%s\n' "{\"body\": $(printf '%s' "$BODY" | python3 -c 'import json,sys; print(json.dumps(sys.stdin.read()))')}" > "$RUNNER_TEMP/comment.json"
+          gh api "repos/${{ github.repository }}/commits/${{ github.sha }}/comments" --input "$RUNNER_TEMP/comment.json" > /dev/null || echo "could not post the log comment"
