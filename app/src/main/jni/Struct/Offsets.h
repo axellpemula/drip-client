@@ -76,4 +76,24 @@ inline bool ByteLooksLikeBool(const void *obj, size_t off) {
     return b == 0 || b == 1;
 }
 
+// ---------------------------------------------------------------------------
+// DRIP_FIELD - the only way a field is declared in Struct/Class.h
+//
+// It carries four things at once: the dump offset (generated), the class/field
+// names il2cpp needs to update it at runtime, the accessor kind, and a
+// static_assert that the accessor kind EQUALS the type the dump printed for
+// that field. So `float` field read as `int` (or a bool read as an int) is a
+// compile error, not a silently dead feature.
+//
+//   kind 'b' -> 1 byte bool      (KIND_BOOL)
+//   kind 'i' -> 4 byte int/enum  (KIND_INT)
+//   kind 'f' -> 4 byte float     (KIND_FLOAT)
+//   kind 'o' -> object reference (KIND_OBJECT, never read as a number)
+// ---------------------------------------------------------------------------
+#define DRIP_FIELD(VAR, IMG, NS, CLSSTR, GEN, NAME, KIND)                        \
+    static DripOff::Field VAR{IMG, NS, CLSSTR, #NAME, DripOffGen::GEN::NAME,     \
+                              DripOff::KIND_##KIND};                             \
+    static_assert(DripOffGen::GEN::NAME##_kind == DripOff::KIND_##KIND,          \
+                  "dump type mismatch: " #GEN "::" #NAME);
+
 }  // namespace DripOff

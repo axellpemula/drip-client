@@ -124,81 +124,36 @@ namespace DripCheat {
     constexpr const char *kCheatNs    = "SH.CB.HT";
     constexpr const char *kCheatCls   = "CheatTool";
 
-    // One DripOff::Field per CheatTool member the mod writes. The last number
-    // in each initialiser is the generated dump offset; the value actually used
-    // is Field::value(), which prefers the offset il2cpp reports at runtime.
-    static DripOff::Field ENABLE_DAMAGE_OVERRIDING{
-            kImage, kCheatNs, kCheatCls, "enableDamageOverriding",
-            DripOffGen::CheatTool::enableDamageOverriding, DripOff::KIND_BOOL};
-    static DripOff::Field DAMAGE_OVERRIDING_VALUE{
-            kImage, kCheatNs, kCheatCls, "damageOverridingValue",
-            DripOffGen::CheatTool::damageOverridingValue, DripOff::KIND_INT};
-    static DripOff::Field ENABLE_HP_OVERRIDING{
-            kImage, kCheatNs, kCheatCls, "enableHPOverriding",
-            DripOffGen::CheatTool::enableHPOverriding, DripOff::KIND_BOOL};
-    static DripOff::Field HP_OVERRIDING_VALUE{
-            kImage, kCheatNs, kCheatCls, "hpOverridingValue",
-            DripOffGen::CheatTool::hpOverridingValue, DripOff::KIND_INT};
-    static DripOff::Field ACTIVE_SKILL_FREE_CAST{
-            kImage, kCheatNs, kCheatCls, "activeSkillFreeCast",
-            DripOffGen::CheatTool::activeSkillFreeCast, DripOff::KIND_BOOL};
-    static DripOff::Field BYPASS_SKILL_RARITY{
-            kImage, kCheatNs, kCheatCls, "bypassSkillRarity",
-            DripOffGen::CheatTool::bypassSkillRarity, DripOff::KIND_BOOL};
-    static DripOff::Field OPEN_ALL_MAP{
-            kImage, kCheatNs, kCheatCls, "openAllMap",
-            DripOffGen::CheatTool::openAllMap, DripOff::KIND_BOOL};
-    static DripOff::Field ENABLE_TIME_OFFSET{
-            kImage, kCheatNs, kCheatCls, "enableTimeOffset",
-            DripOffGen::CheatTool::enableTimeOffset, DripOff::KIND_BOOL};
-    static DripOff::Field OFFSET_DAYS{
-            kImage, kCheatNs, kCheatCls, "offsetDays",
-            DripOffGen::CheatTool::offsetDays, DripOff::KIND_INT};
-    static DripOff::Field OFFSET_HOURS{
-            kImage, kCheatNs, kCheatCls, "offsetHours",
-            DripOffGen::CheatTool::offsetHours, DripOff::KIND_INT};
-    static DripOff::Field ENABLE_MONSTER_INSTANT_DEATH{
-            kImage, kCheatNs, kCheatCls, "enableMonsterInstantDeath",
-            DripOffGen::CheatTool::enableMonsterInstantDeath, DripOff::KIND_BOOL};
-    static DripOff::Field BLOCK_INPUT_MONSTER{
-            kImage, kCheatNs, kCheatCls, "blockInputMonster",
-            DripOffGen::CheatTool::blockInputMonster, DripOff::KIND_BOOL};
-    static DripOff::Field TURN_OFF_TAKE_DMG{
-            kImage, kCheatNs, kCheatCls, "turnOffTakeDmg",
-            DripOffGen::CheatTool::turnOffTakeDmg, DripOff::KIND_BOOL};
-    static DripOff::Field VIEW_ID{
-            kImage, kCheatNs, kCheatCls, "viewID",
-            DripOffGen::CheatTool::viewID, DripOff::KIND_BOOL};
-    static DripOff::Field ENABLE_EXP_OVERRIDING{
-            kImage, kCheatNs, kCheatCls, "enableExpOverriding",
-            DripOffGen::CheatTool::enableExpOverriding, DripOff::KIND_BOOL};
-    static DripOff::Field EXP_OVERRIDING_VALUE{
-            kImage, kCheatNs, kCheatCls, "expOverridingValue",
-            DripOffGen::CheatTool::expOverridingValue, DripOff::KIND_INT};
-    static DripOff::Field BYPASS_CHECK_RANDOM_SEED{
-            kImage, kCheatNs, kCheatCls, "bypassCheckRandomSeed",
-            DripOffGen::CheatTool::bypassCheckRandomSeed, DripOff::KIND_BOOL};
-    static DripOff::Field OVERRIDE_SHOP_CARD_LEGENDARY_RATE{
-            kImage, kCheatNs, kCheatCls, "overrideShopCardLegendaryRate",
-            DripOffGen::CheatTool::overrideShopCardLegendaryRate, DripOff::KIND_BOOL};
-    static DripOff::Field SHOP_CARD_LEGENDARY_RATE{
-            kImage, kCheatNs, kCheatCls, "shopCardLegendaryRate",
-            DripOffGen::CheatTool::shopCardLegendaryRate, DripOff::KIND_FLOAT};
+    // One DRIP_FIELD per CheatTool member the mod writes. The macro pulls the
+    // offset from Struct/Offsets.gen.h, registers the field for the runtime
+    // offset update, and static_asserts the accessor kind against the type the
+    // dump printed (so a float field read as int cannot compile).
+    DRIP_FIELD(ENABLE_DAMAGE_OVERRIDING, kImage, kCheatNs, kCheatCls, CheatTool, enableDamageOverriding, BOOL)
+    DRIP_FIELD(DAMAGE_OVERRIDING_VALUE, kImage, kCheatNs, kCheatCls, CheatTool, damageOverridingValue, INT)
+    DRIP_FIELD(ENABLE_HP_OVERRIDING, kImage, kCheatNs, kCheatCls, CheatTool, enableHPOverriding, BOOL)
+    DRIP_FIELD(HP_OVERRIDING_VALUE, kImage, kCheatNs, kCheatCls, CheatTool, hpOverridingValue, INT)
+    DRIP_FIELD(ACTIVE_SKILL_FREE_CAST, kImage, kCheatNs, kCheatCls, CheatTool, activeSkillFreeCast, BOOL)
+    DRIP_FIELD(BYPASS_SKILL_RARITY, kImage, kCheatNs, kCheatCls, CheatTool, bypassSkillRarity, BOOL)
+    DRIP_FIELD(OPEN_ALL_MAP, kImage, kCheatNs, kCheatCls, CheatTool, openAllMap, BOOL)
+    DRIP_FIELD(ENABLE_TIME_OFFSET, kImage, kCheatNs, kCheatCls, CheatTool, enableTimeOffset, BOOL)
+    DRIP_FIELD(OFFSET_DAYS, kImage, kCheatNs, kCheatCls, CheatTool, offsetDays, INT)
+    DRIP_FIELD(OFFSET_HOURS, kImage, kCheatNs, kCheatCls, CheatTool, offsetHours, INT)
+    DRIP_FIELD(ENABLE_MONSTER_INSTANT_DEATH, kImage, kCheatNs, kCheatCls, CheatTool, enableMonsterInstantDeath, BOOL)
+    DRIP_FIELD(BLOCK_INPUT_MONSTER, kImage, kCheatNs, kCheatCls, CheatTool, blockInputMonster, BOOL)
+    DRIP_FIELD(TURN_OFF_TAKE_DMG, kImage, kCheatNs, kCheatCls, CheatTool, turnOffTakeDmg, BOOL)
+    DRIP_FIELD(VIEW_ID, kImage, kCheatNs, kCheatCls, CheatTool, viewID, BOOL)
+    DRIP_FIELD(ENABLE_EXP_OVERRIDING, kImage, kCheatNs, kCheatCls, CheatTool, enableExpOverriding, BOOL)
+    DRIP_FIELD(EXP_OVERRIDING_VALUE, kImage, kCheatNs, kCheatCls, CheatTool, expOverridingValue, INT)
+    DRIP_FIELD(BYPASS_CHECK_RANDOM_SEED, kImage, kCheatNs, kCheatCls, CheatTool, bypassCheckRandomSeed, BOOL)
+    DRIP_FIELD(OVERRIDE_SHOP_CARD_LEGENDARY_RATE, kImage, kCheatNs, kCheatCls, CheatTool, overrideShopCardLegendaryRate, BOOL)
+    DRIP_FIELD(SHOP_CARD_LEGENDARY_RATE, kImage, kCheatNs, kCheatCls, CheatTool, shopCardLegendaryRate, FLOAT)
 
     // Fields the menu never writes but that the runtime check still reads, so a
     // shifted CheatTool layout is reported instead of silently mistyped.
-    static DripOff::Field CRIT_CHANCE_OVERRIDING{
-            kImage, kCheatNs, kCheatCls, "critChanceOverriding",
-            DripOffGen::CheatTool::critChanceOverriding, DripOff::KIND_BOOL};
-    static DripOff::Field ENABLE_GOLD_OVERRIDING{
-            kImage, kCheatNs, kCheatCls, "enableGoldOverriding",
-            DripOffGen::CheatTool::enableGoldOverriding, DripOff::KIND_BOOL};
-    static DripOff::Field ENABLE_DROP_RATE_OVERRIDING{
-            kImage, kCheatNs, kCheatCls, "enableDropRateOverriding",
-            DripOffGen::CheatTool::enableDropRateOverriding, DripOff::KIND_BOOL};
-    static DripOff::Field ENABLE_WEIGHT_OVERRIDING{
-            kImage, kCheatNs, kCheatCls, "enableWeightOverriding",
-            DripOffGen::CheatTool::enableWeightOverriding, DripOff::KIND_BOOL};
+    DRIP_FIELD(CRIT_CHANCE_OVERRIDING, kImage, kCheatNs, kCheatCls, CheatTool, critChanceOverriding, BOOL)
+    DRIP_FIELD(ENABLE_GOLD_OVERRIDING, kImage, kCheatNs, kCheatCls, CheatTool, enableGoldOverriding, BOOL)
+    DRIP_FIELD(ENABLE_DROP_RATE_OVERRIDING, kImage, kCheatNs, kCheatCls, CheatTool, enableDropRateOverriding, BOOL)
+    DRIP_FIELD(ENABLE_WEIGHT_OVERRIDING, kImage, kCheatNs, kCheatCls, CheatTool, enableWeightOverriding, BOOL)
 }
 
 // ---------------------------------------------------------------------------
@@ -239,9 +194,7 @@ namespace DripProtected {
 // SH.Combat.Stats.Stats::type - read by the get_BakedFloatValue hook to know
 // which stat the game is asking for.
 namespace DripStatsFields {
-    static DripOff::Field TYPE{
-            DripCheat::kImage, "SH.Combat.Stats", "Stats", "type",
-            DripOffGen::Stats::type, DripOff::KIND_INT};
+    DRIP_FIELD(TYPE, DripCheat::kImage, "SH.Combat.Stats", "Stats", Stats, type, INT)
 }
 
 // ---------------------------------------------------------------------------

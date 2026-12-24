@@ -411,11 +411,39 @@ static void DripOffsetSelfCheck(void *tool) {
     LOGI("offset self-check: %d bool fields, %d suspicious", checked, bad);
 }
 
-static void *DripGetCheatTool() {
+// The static field (dump/dump_il2cpp.cs:151946, 0x60) is one holder of the
+// object; the game also keeps references in SH.C.I.InputState.hackTool (0xC0,
+// dump 162430) and StartDungeonContextCommand.tool (0x160, dump 194873). If the
+// runtime instance is not the object behind that static field, writing the
+// static one changes nothing - every CheatTool-backed feature looks dead.
+//
+// So: capture the instance the game is actually handed
+// (StartEntrySystemCommand::InitConfig(CheatTool), dump 99108), prefer it, and
+// write both when they differ.
+static void *g_ToolFromGame = nullptr;
+
+static void *DripGetStaticCheatTool() {
     void *tool = nullptr;
     Il2CppGetStaticFieldValue(DripCheat::kImage, DripCheat::kHolderNs, DripCheat::kHolderCls,
                               DripCheat::kHolderFld, &tool);
     return tool;
+}
+
+static void *DripGetCheatTool() {
+    return (g_ToolFromGame != nullptr) ? g_ToolFromGame : DripGetStaticCheatTool();
+}
+
+// dump/dump_il2cpp.cs:99108  EntrySystem.StartEntrySystemCommand::InitConfig(CheatTool)
+// Pure pass-through: it only records which object the entry system was handed.
+static void *(*orig_InitConfig)(void *, void *) = nullptr;
+
+static void *hook_InitConfig(void *_this, void *cheatTool) {
+    if (cheatTool != nullptr && cheatTool != g_ToolFromGame) {
+        g_ToolFromGame = cheatTool;
+        LOGI("CheatTool from the game: %p (static holder: %p)",
+             cheatTool, DripGetStaticCheatTool());
+    }
+    return (orig_InitConfig != nullptr) ? orig_InitConfig(_this, cheatTool) : nullptr;
 }
 
 // Guarded write: a bool field is only written when the offset still lands on a
@@ -461,15 +489,152 @@ static void DripCheatCapture(void *tool) {
 }
 
 // Called from the worker thread - never from a hook (no locks, no allocs).
-static void DripCheatSync() {
-    void *tool = DripGetCheatTool();
-    if (tool == nullptr) {
-        g_HackToolReady = false;
-        return;
-    }
-    g_HackToolReady = true;
-    if (!g_CheatSnap.valid || g_CheatSnap.tool != tool) DripCheatCapture(tool);
+// ---------------------------------------------------------------------------
+// #26 Unlimited tickets - dump/dump_il2cpp.cs:272287 / 275716
+//   SH.Feature.GachaEvent.GachaEventData::GetCurrentTicket()      RVA 0x29A6F1C
+//   SH.Feature.FortuneBox2.FortuneBox2EventData::GetCurrentTicket() RVA 0x29C03F8
+//
+// Both return EntrySystem.ProtectedInt (8-byte struct, dump:102892). The hook
+// calls the game's own ProtectedInt.Parse() and returns that, so the string
+// inside the struct is allocated and tracked by the runtime - nothing is
+// fabricated in native code. If Parse did not resolve, the original runs.
+// ---------------------------------------------------------------------------
+static DripProtectedInt (*orig_GachaEventTicket)(void *) = nullptr;
+static DripProtectedInt (*orig_FortuneBoxTicket)(void *) = nullptr;
 
+static DripProtectedInt hook_GachaEventTicket(void *__this) {
+    if (orig_GachaEventTicket == nullptr) return DripProtected::zero();
+    if (g_UnlimitedTickets && DripProtected::ready())
+        return DripProtected::make((long) g_TicketCount);
+    return orig_GachaEventTicket(__this);
+}
+
+static DripProtectedInt hook_FortuneBoxTicket(void *__this) {
+    if (orig_FortuneBoxTicket == nullptr) return DripProtected::zero();
+    if (g_UnlimitedTickets && DripProtected::ready())
+        return DripProtected::make((long) g_TicketCount);
+    return orig_FortuneBoxTicket(__this);
+}
+
+// ---------------------------------------------------------------------------
+// #27 Free ancient opals - dump/dump_il2cpp.cs:299868 (SH.Feature.MS)
+//   ConsumeAncientOpalParameter::get_Value()   RVA 0x2A86F80
+//
+// The price of the purchase is this getter, so returning Parse(0) makes the
+// purchase cost nothing while the rest of ConsumeAncientOpalCmd.Execute()
+// (grant, save, metrics) still runs. Pricing it at 0 is honest: we change the
+// price, not the "did it succeed" result.
+// ---------------------------------------------------------------------------
+static DripProtectedInt (*orig_OpalPrice)(void *) = nullptr;
+
+static DripProtectedInt hook_OpalPrice(void *__this) {
+    if (orig_OpalPrice == nullptr) return DripProtected::zero();
+    if (g_FreeOpals && DripProtected::ready()) return DripProtected::make(0L);
+    return orig_OpalPrice(__this);
+}
+
+// ---------------------------------------------------------------------------
+// feature self-test
+//
+// "It does nothing" is not a usable bug report. Every feature reports one of:
+//   off        - the toggle is off
+//   ok         - toggle on and either the hook is installed or the field we
+//                wrote reads back with the value we wrote
+//   no-hook    - toggle on but the method never resolved (offset 0), so the
+//                hook was never installed: the feature cannot work
+//   stuck      - toggle on but the CheatTool field reads back differently,
+//                i.e. the game overwrote it (or it is not the object the game
+//                reads). The value is being written, the game ignores it.
+// Shown in the settings page and logged once when a feature changes state.
+// ---------------------------------------------------------------------------
+enum DripFeatureState {
+    DRIP_FS_OFF = 0,
+    DRIP_FS_OK,
+    DRIP_FS_NOHOOK,
+    DRIP_FS_STUCK,
+};
+
+struct DripFeatureRow {
+    const char       *name;
+    DripFeatureState  state;
+};
+
+static DripFeatureRow g_FeatureRows[32];
+static int g_FeatureRowCount = 0;
+static unsigned char g_FeatureLastState[32] = {0};
+
+static void DripFeaturePush(const char *name, DripFeatureState state) {
+    if (g_FeatureRowCount >= (int) (sizeof(g_FeatureRows) / sizeof(g_FeatureRows[0]))) return;
+    g_FeatureRows[g_FeatureRowCount].name = name;
+    g_FeatureRows[g_FeatureRowCount].state = state;
+    g_FeatureRowCount++;
+}
+
+// CheatTool-backed feature: read the field back and compare with what we wrote.
+static DripFeatureState DripFieldState(void *tool, DripOff::Field &f, bool enabled) {
+    if (!enabled) return DRIP_FS_OFF;
+    if (tool == nullptr) return DRIP_FS_NOHOOK;
+    return DripFieldGet<bool>(tool, f) ? DRIP_FS_OK : DRIP_FS_STUCK;
+}
+
+static DripFeatureState DripHookState(bool enabled, const void *origFn) {
+    if (!enabled) return DRIP_FS_OFF;
+    return (origFn != nullptr) ? DRIP_FS_OK : DRIP_FS_NOHOOK;
+}
+
+static void DripFeatureSelfTest(void *tool) {
+    g_FeatureRowCount = 0;
+
+    DripFeaturePush("God Mode", DripFieldState(tool, DripCheat::TURN_OFF_TAKE_DMG, g_GodMode));
+    DripFeaturePush("High Damage", DripFieldState(tool, DripCheat::ENABLE_DAMAGE_OVERRIDING, g_HighDamage));
+    DripFeaturePush("Instant Win", DripFieldState(tool, DripCheat::ENABLE_MONSTER_INSTANT_DEATH, g_InstantWin));
+    DripFeaturePush("Enemies Cannot Attack", DripFieldState(tool, DripCheat::BLOCK_INPUT_MONSTER, g_EnemyNoAttack));
+
+    DripFeaturePush("Skill No Cooldown", DripHookState(g_SkillNoCooldown, (const void *) orig_TimeCooldown_Remaining));
+    DripFeaturePush("Attack Speed", DripHookState(g_AttackSpeedUp, (const void *) orig_get_BakedFloatValue));
+    DripFeaturePush("Stats Scale", DripHookState(g_StatsScale, (const void *) orig_get_BakedFloatValue));
+    DripFeaturePush("Game Speed", DripHookState(g_GameSpeed, (const void *) orig_set_timeScale));
+
+    DripFeaturePush("Max Level (display)", DripHookState(g_LevelMax, (const void *) orig_GetLevel));
+    DripFeaturePush("Set Playtime", DripHookState(g_SetPlaytime, (const void *) orig_GetPlayTimeAsMinutes));
+    DripFeaturePush("Unlimited Keys", DripHookState(g_UnlimitedKeys, (const void *) orig_CurrentKeyNow));
+
+    DripFeaturePush("Unlock All Maps", DripHookState(g_UnlockAllMaps, (const void *) orig_GetCollectedStars));
+    DripFeaturePush("Level Max (EXP)", DripFieldState(tool, DripCheat::ENABLE_EXP_OVERRIDING, g_LevelMaxAll));
+    DripFeaturePush("Free Ascend/Evolve (spirit)", DripHookState(g_FreeUpgradeSpirit, (const void *) orig_AscendSpirit_CheckMat));
+    DripFeaturePush("Free Upgrade (set gear)", DripHookState(g_FreeUpgradeSet, (const void *) orig_IsEnoughMaterialLevelUp));
+
+    DripFeaturePush("All Rarities", DripFieldState(tool, DripCheat::BYPASS_SKILL_RARITY, g_AllRarity));
+    DripFeaturePush("Gacha Reward", DripFieldState(tool, DripCheat::BYPASS_CHECK_RANDOM_SEED, g_GachaReward));
+    DripFeaturePush("Unlimited Tickets", DripHookState(g_UnlimitedTickets, (const void *) orig_GachaEventTicket));
+    DripFeaturePush("Free Ancient Opals", DripHookState(g_FreeOpals, (const void *) orig_OpalPrice));
+
+    DripFeaturePush("All Costume Colours", DripHookState(g_UnlockAllCostume, (const void *) orig_IsUnlockedColor));
+    DripFeaturePush("All Characters", DripHookState(g_UnlockAllCharacters, (const void *) orig_IsAvailableCreateFree));
+    DripFeaturePush("All Features", DripHookState(g_UnlockAllFeatures, (const void *) orig_HasUnlocked));
+
+    DripFeaturePush("UnBanned Menu", DripHookState(g_Unbanned, (const void *) orig_BannedPopup_Execute));
+    DripFeaturePush("Core Any Element", DripHookState(g_CoreAllElements, (const void *) orig_IsValidElementToEquip));
+
+    DripFeaturePush("Server Time Offset", DripFieldState(tool, DripCheat::ENABLE_TIME_OFFSET, g_TimeOffset));
+    DripFeaturePush("Developer Mode", DripFieldState(tool, DripCheat::VIEW_ID, g_DevMode));
+
+    // log only transitions, so logcat stays readable
+    for (int i = 0; i < g_FeatureRowCount; ++i) {
+        unsigned char now = (unsigned char) g_FeatureRows[i].state;
+        if (now != g_FeatureLastState[i]) {
+            g_FeatureLastState[i] = now;
+            if (now != DRIP_FS_OFF) {
+                const char *label = (now == DRIP_FS_OK)      ? "ok"
+                                  : (now == DRIP_FS_NOHOOK) ? "no-hook (offset 0)"
+                                                            : "value not sticking";
+                LOGI("feature %-28s %s", g_FeatureRows[i].name, label);
+            }
+        }
+    }
+}
+
+static void DripCheatApply(void *tool) {
     DripCheatSetBool(tool, DripCheat::TURN_OFF_TAKE_DMG,
                        g_GodMode ? true : g_CheatSnap.turnOffTakeDmg);
     DripCheatSetBool(tool, DripCheat::ENABLE_HP_OVERRIDING,
@@ -515,50 +680,28 @@ static void DripCheatSync() {
                        g_GachaReward ? true : g_CheatSnap.overrideLegendaryRate);
     DripFieldSet<float>(tool, DripCheat::SHOP_CARD_LEGENDARY_RATE,
                         g_GachaReward ? g_GachaLegendaryRate : g_CheatSnap.legendaryRate);
+
 }
 
-// ---------------------------------------------------------------------------
-// #26 Unlimited tickets - dump/dump_il2cpp.cs:272287 / 275716
-//   SH.Feature.GachaEvent.GachaEventData::GetCurrentTicket()      RVA 0x29A6F1C
-//   SH.Feature.FortuneBox2.FortuneBox2EventData::GetCurrentTicket() RVA 0x29C03F8
-//
-// Both return EntrySystem.ProtectedInt (8-byte struct, dump:102892). The hook
-// calls the game's own ProtectedInt.Parse() and returns that, so the string
-// inside the struct is allocated and tracked by the runtime - nothing is
-// fabricated in native code. If Parse did not resolve, the original runs.
-// ---------------------------------------------------------------------------
-static DripProtectedInt (*orig_GachaEventTicket)(void *) = nullptr;
-static DripProtectedInt (*orig_FortuneBoxTicket)(void *) = nullptr;
+static void DripCheatSync() {
+    void *primary = DripGetCheatTool();
+    void *secondary = DripGetStaticCheatTool();
+    if (primary == nullptr && secondary == nullptr) {
+        g_HackToolReady = false;
+        DripFeatureSelfTest(nullptr);
+        return;
+    }
+    if (primary == nullptr) primary = secondary;
+    g_HackToolReady = true;
+    if (!g_CheatSnap.valid || g_CheatSnap.tool != primary) DripCheatCapture(primary);
 
-static DripProtectedInt hook_GachaEventTicket(void *__this) {
-    if (orig_GachaEventTicket == nullptr) return DripProtected::zero();
-    if (g_UnlimitedTickets && DripProtected::ready())
-        return DripProtected::make((long) g_TicketCount);
-    return orig_GachaEventTicket(__this);
-}
+    // the instance the game uses, and the one behind the static field (they are
+    // usually the same object; when they are not, both get the same values)
+    DripCheatApply(primary);
+    if (secondary != nullptr && secondary != primary) DripCheatApply(secondary);
 
-static DripProtectedInt hook_FortuneBoxTicket(void *__this) {
-    if (orig_FortuneBoxTicket == nullptr) return DripProtected::zero();
-    if (g_UnlimitedTickets && DripProtected::ready())
-        return DripProtected::make((long) g_TicketCount);
-    return orig_FortuneBoxTicket(__this);
-}
-
-// ---------------------------------------------------------------------------
-// #27 Free ancient opals - dump/dump_il2cpp.cs:299868 (SH.Feature.MS)
-//   ConsumeAncientOpalParameter::get_Value()   RVA 0x2A86F80
-//
-// The price of the purchase is this getter, so returning Parse(0) makes the
-// purchase cost nothing while the rest of ConsumeAncientOpalCmd.Execute()
-// (grant, save, metrics) still runs. Pricing it at 0 is honest: we change the
-// price, not the "did it succeed" result.
-// ---------------------------------------------------------------------------
-static DripProtectedInt (*orig_OpalPrice)(void *) = nullptr;
-
-static DripProtectedInt hook_OpalPrice(void *__this) {
-    if (orig_OpalPrice == nullptr) return DripProtected::zero();
-    if (g_FreeOpals && DripProtected::ready()) return DripProtected::make(0L);
-    return orig_OpalPrice(__this);
+    // report which of the above actually took effect
+    DripFeatureSelfTest(primary);
 }
 
 // ---------------------------------------------------------------------------
@@ -605,6 +748,9 @@ static void DripInstallHooks() {
     // Character data ------------------------------------------------------
     DripHookMethod(img, "EntrySystem", "MainCharacterData",
                    "GetLevel", 0, (dobby_dummy_func_t) hook_GetLevel, (dobby_dummy_func_t *) &orig_GetLevel);
+    // lets the CheatTool writes reach the object the game actually uses
+    DripHookMethod(img, "EntrySystem", "StartEntrySystemCommand",
+                   "InitConfig", 1, (dobby_dummy_func_t) hook_InitConfig, (dobby_dummy_func_t *) &orig_InitConfig);
     DripHookMethod(img, "EntrySystem", "MainCharacterData",
                    "GetPlayTimeAsMinutes", 0, (dobby_dummy_func_t) hook_GetPlayTimeAsMinutes, (dobby_dummy_func_t *) &orig_GetPlayTimeAsMinutes);
     DripHookMethod(img, "EntrySystem", "MainCharacterData",

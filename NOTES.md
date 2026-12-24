@@ -281,7 +281,35 @@ logged the same way if missing (it is only *called*, not hooked).
     RVA 0x28DB648) was rejected in the previous pass because it would break the
     purchase for *every* currency instead of making one of them free.
 
-19. **`forEnableCheckHack` is deliberately never touched.** `CheatTool` carries a
+19. **Types come from the dump, and the compiler enforces it.** A hook whose C++
+    prototype disagrees with the dumped signature does not "sort of work": a
+    `float` return arrives in `s0`, an `int` in `x0`, so the caller reads
+    garbage — the feature looks dead (or the toggle-off path corrupts the call).
+    Two gates now make that impossible to ship:
+    * `tools/sigcheck.py` compares every `hook_*`/`orig_*` prototype with the
+      dump (return type, parameter count, primitive parameter types) and fails
+      CI. It was validated by deliberately breaking `GetLevel` (`float` -> `int`),
+      which it reports; the tree itself is 28/28 clean.
+    * `Struct/Offsets.gen.h` now emits the dumped *type* of every field as a
+      constant (`enableX_kind = 'b'`, `shopCardLegendaryRate_kind = 'f'`, …) and
+      `DRIP_FIELD(...)` in `Struct/Class.h` `static_assert`s the accessor kind
+      against it. Writing an `int` where the dump says `float` is a compile
+      error, not a silent no-op. All 24 accessors match: 18 bools, 4 ints,
+      1 float, 1 enum (`Stats.type`).
+
+20. **Three objects hold a `CheatTool`; the mod writes the right one(s).** The
+    dump has `SH.CO.U.ScriptableObjectData::HackTool` (static, 0x60, dump 151946)
+    plus `SH.C.I.InputState::hackTool` (0xC0, dump 162430) and
+    `SH.Combat.CC.Command.StartDungeonContextCommand::tool` (0x160, dump 194873).
+    If the runtime instance is not the object behind the static field, every
+    `CheatTool`-backed feature (God Mode, High Damage, Instant Win, All Rarities,
+    EXP override, time offset, dev mode) writes into a dead object and looks
+    broken. `StartEntrySystemCommand::InitConfig(CheatTool)` (dump 99108) is
+    handed the instance the game uses, so a pass-through hook captures it; the
+    sync loop then writes **the captured instance and the static one** (they are
+    usually the same pointer, in which case it writes once).
+
+21. **`forEnableCheckHack` is deliberately never touched.** `CheatTool` carries a
     hack-detection arming flag (0x124). None of the 27 hook install sites write it, and the
     Developer Mode row (#22) uses `viewID` (0x14D) instead.
 

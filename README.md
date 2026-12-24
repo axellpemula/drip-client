@@ -39,7 +39,7 @@ close it.
 | **Player** | Max Level (display), Set Playtime, Unlimited Keys, Server Time Offset |
 | **Progress** | Unlock All Maps (star count), Level Max via EXP override, Free Ascend/Evolve (spirit + ancient weapon), Free Upgrade (set weapon/armor), All Rarities, Change Reward With Gacha (+ legendary rate), Unlimited Tickets (+ count), Free Ancient Opals |
 | **Unlock** | All Costume Colours, All Characters (free create), All Features, UnBanned Menu, Core: any element equippable, Developer Mode |
-| **⚙ gear** | menu scale, Reset All, Collapse, runtime panel (hooks installed/skipped, offsets live/drift, failed field checks, il2cpp base, screen) |
+| **⚙ gear** | menu scale, Reset All, Collapse, **Feature Check** (per feature: ok / no-hook / value stuck), runtime panel (hooks installed/skipped, offsets live/drift, failed field checks, il2cpp base, screen) |
 
 `Reset All` writes every captured original value back — including the game's own
 `CheatTool` flags — so a "stuck" flag can always be cleared without restarting.
@@ -146,6 +146,7 @@ names it `Base-<package>-<version>-mod.apk`. That build proves the pipeline
 |------|---------|
 | `tools/mine.sh` | dump indexer / verifier / HOOKS.md + offset-table generator (`index`, `find`, `unity-check`, `verify`, `gen`, `offsets [--check]`, `all`) |
 | `tools/gen_offsets.py` | writes `Struct/Offsets.gen.h` from the dump; `--check` fails on a stale table (CI gate) |
+| `tools/sigcheck.py` | compares every hook prototype in `Hook.h` with the dumped signature (float vs int, param count) — CI gate |
 | `tools/shrink_images.py` | derives the menu-size texture headers from `IMAGE/*.h` |
 | `tools/features.tsv` | the 30 feature candidates → dump evidence (26 ship, 2 KOSONG, 2 deferred) |
 | `tools/inject_manifest.py` | points `<application>` at the loader, sets `extractNativeLibs` |
@@ -158,6 +159,7 @@ names it `Base-<package>-<version>-mod.apk`. That build proves the pipeline
 tools/mine.sh verify              # every shipped hook still resolves in dump/
 tools/mine.sh gen                 # rewrite HOOKS.md from features.tsv
 tools/mine.sh offsets --check     # Struct/Offsets.gen.h still matches the dump
+python3 tools/sigcheck.py         # hook prototypes vs the dumped signatures
 ```
 
 Field offsets follow one rule: **nothing reads a raw offset literal**. Each

@@ -122,6 +122,13 @@ jobs:
 
       # Hard rule: every field offset comes from Struct/Offsets.gen.h, which is
       # generated from the dump. A hand edit or a stale table fails here.
+      # A hook whose C++ prototype does not match the dump returns garbage in a
+      # different register (float vs int) - the feature then "does nothing".
+      - name: Hook prototypes match the dump (return types / params)
+        run: |
+          set -euo pipefail
+          python3 tools/sigcheck.py
+
       - name: Offset table matches the dump (offset-update mechanism)
         run: |
           set -euo pipefail

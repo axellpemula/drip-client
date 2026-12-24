@@ -371,6 +371,28 @@ static void DripDrawSettingsPage() {
         }
         ImGui::PopStyleColor(3);
 
+        ImGuiX::DripSection("Feature Check");
+        ImGui::PushStyleColor(ImGuiCol_Text, DripCol::TextGray);
+        ImGui::TextWrapped("ok = hook installed / value applied. "
+                           "no-hook = the method did not resolve (offset 0). "
+                           "stuck = written but read back differently.");
+        ImGui::PopStyleColor();
+        ImGui::Dummy(ImVec2(0, 3.0f * s));
+        for (int i = 0; i < g_FeatureRowCount; ++i) {
+            const DripFeatureRow &row = g_FeatureRows[i];
+            const char *label;
+            ImVec4 color;
+            switch (row.state) {
+                case DRIP_FS_OK:     label = "ok";              color = ImVec4(0.35f, 1.0f, 0.45f, 1.0f); break;
+                case DRIP_FS_NOHOOK: label = "no-hook";         color = ImVec4(1.0f, 0.36f, 0.36f, 1.0f); break;
+                case DRIP_FS_STUCK:  label = "value stuck";     color = ImVec4(1.0f, 0.72f, 0.20f, 1.0f); break;
+                default:             label = "off";             color = DripCol::TextGray; break;
+            }
+            ImGui::TextColored(color, "%s", label);
+            ImGui::SameLine(110.0f * s);
+            ImGui::TextUnformatted(row.name);
+        }
+
         ImGuiX::DripSection("Runtime");
         ImGui::Text("CheatTool   : %s", g_HackToolReady ? "attached" : "pending");
         ImGui::Text("Hooks       : %d installed / %d skipped", g_HooksInstalled, g_HooksSkipped);

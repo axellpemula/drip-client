@@ -116,6 +116,9 @@ def render(found):
         for name, off, kind, lineno in entry["fields"]:
             out.append("    constexpr size_t %-34s = 0x%02X;  // dump:%-7d %s"
                        % (name, off, lineno, kind))
+            # the dumped type as a real constant: Struct/Class.h static_asserts
+            # every accessor against it, so an int/float mix-up cannot compile
+            out.append("    constexpr char   %-34s = '%s';" % (name + "_kind", kind))
             total += 1
         out.append("}")
         out.append("")
