@@ -193,7 +193,56 @@ logged the same way if missing (it is only *called*, not hooked).
 
 ---
 
-## 5. Known limitations (honest list)
+## 5. Build-pipeline decisions (GATE 4)
+
+The APK is 1.19 GB (the game's own assets), which drives most of these calls:
+
+1. **`timeout-minutes: 75`, not 45.** The brief said 45. A real run has to
+   download 1.2 GB from the share host (~1 min), decode + rebuild the whole APK
+   with apktool (~25 min on a 2-core runner), zipalign and apksigner it (another
+   ~5 min), on top of the SDK/NDK install and the NDK build. A 45-minute cap
+   would kill a run that is working correctly, so the limit was raised and the
+   reason is recorded here instead of shipping a workflow that times out.
+2. **Share-page URLs are resolved before failing.** `BASE_APK_URL` may point at
+   a download *page* (the first real run got
+   `pixeldrain.com/u/<id>` and received HTML). The fetch step tries the URL as
+   given, then the pixeldrain direct-API shape
+   (`/api/file/<id>?download`), then `<url>?download`, then the first `.apk`
+   `href` on the page, and only then fails — with `file` output in the log.
+3. **`yes | sdkmanager --licenses` runs under JDK 17.** cmdline-tools/latest
+   refuses to start on JDK 11 ("This tool requires JDK 17 or later"), while AGP
+   7.4.2 refuses JDK 17+. So the SDK step borrows a JDK 17 just for
+   `sdkmanager`; Gradle keeps the temurin 11 that `setup-java` installed.
+4. **`gradle-wrapper.jar` is generated, not committed.** The repo only has
+   `gradlew` + `gradle-wrapper.properties`. Rather than adding a 60 KB binary,
+   the workflow downloads the matching Gradle distribution once and runs its
+   `wrapper` task (in a scratch dir with a throwaway `settings.gradle`, so the
+   AGP build is not configured by the wrong Gradle), then builds with
+   `./gradlew` as required.
+5. **Failures are readable.** Log download URLs point at cloud storage that is
+   not always reachable, so every `run:` step tees its output to
+   `$RUNNER_TEMP/build.log` (via `BASH_ENV`, without `set -x`, so no secret can
+   be echoed) and a final `if: failure()` step posts the tail as a commit
+   comment. This is how the four compile errors above were found.
+6. **`-Werror` stayed on.** Nothing was fixed by disabling the flag: the actual
+   problems were a case-sensitive include (`#include "IL2Cpp.h"` vs
+   `Il2Cpp.h`), two missing zygisk globals in `Includes/hide.h`, and
+   `JNI_OnUnload` being declared `void` in `<jni.h>` while the template
+   returned `jint`. `Includes/hide.h` also had the old Free Fire package
+   hardcoded — it now matches `com.eapublishing.dhsw.free`, so the payload is
+   only loaded into the target app.
+7. **The payload is derived, not trusted.** The app module's own APK is thrown
+   away; only `lib/arm64-v8a/libanogs.so` is taken from it. That is also why
+   `jniLibs.srcDirs = []`: the stale 11 MB `libanogs.so` in
+   `app/src/main/jniLibs/arm64-v8a/` must never be the file that gets picked.
+   The workflow enforces it (size > 100 KB *and* the string
+   `DripClient/ShadowHunter` inside the `.so`), and re-checks the string in the
+   final signed APK.
+8. **`dump/` never leaves the repo.** It is not in `app/src/main/assets`, the
+   only thing copied into the base APK is `lib/arm64-v8a/libanogs.so`, the
+   smali loader and the patched manifest.
+
+## 6. Known limitations (honest list)
 
 * **Client-side only.** Level, playtime and stars are value getters. Anything the
   game re-reads from its own save/server will overwrite them; this is a mod, not

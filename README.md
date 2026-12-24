@@ -57,7 +57,7 @@ Everything is in [`.github/workflows/build.yml`](.github/workflows/build.yml).
 
    | Secret | Required | Meaning |
    |--------|----------|---------|
-   | `BASE_APK_URL` | for a real mod | direct download link of the **unmodified** game APK (see §3) |
+   | `BASE_APK_URL` | for a real mod | link to the **unmodified** game APK — a direct link is best; pixeldrain share pages (`/u/<id>`) are resolved automatically (see §3) |
    | `KEYSTORE` | no | base64 of a `.jks`/`.keystore` (`base64 -w0 release.jks`) |
    | `KEYSTORE_PASSWORD` | no | store password of that keystore |
    | `KEY_ALIAS` | no | key alias inside it |
@@ -73,9 +73,12 @@ Everything is in [`.github/workflows/build.yml`](.github/workflows/build.yml).
    (or just push to `main`: paths `app/**`, `.github/**`, `tools/**` trigger it).
    `BASE_APK_URL` can also be overridden per run through the
    `base_apk_url` input.
-4. Wait ~15–20 min (NDK download + NDK build + apktool). The job fails loudly if
-   any stage is wrong; the tail of the build log is posted as a commit comment
-   when it does.
+4. Wait ~40 min: the SDK/NDK download and the NDK build are minutes, the rest is
+   decompiling and re-packing the game's 1.2 GB APK, so the job is allowed 75
+   minutes (see NOTES.md §5.1). The job fails loudly if any stage is wrong; the
+   tail of the build log is posted as a commit comment when it does.
+   A verified build of version 60.142.3.0 is 1.19 GB and lands on the release as
+   `ShadowHunter-LostWorld-60.142.3.0-mod.apk`.
 5. The APK is attached to the run (`drip-client-apk` artifact, 7 days) **and**
    to a `build-<run number>` release as
    `ShadowHunter-LostWorld-<versionName>-mod.apk`.
@@ -111,7 +114,11 @@ the hook offsets belong to one build of the game.
    bundle `.xapk` (the workflow takes a plain `.apk`).
 2. Upload it somewhere directly downloadable and stable (a GitHub **release
    asset** of your own private repo is the usual choice; the URL must not need a
-   login, and it must not be an HTML page). A `curl -fL` must download a zip.
+   login). A `curl -fL` should download a zip. A *share page* works too — the
+   fetcher knows the pixeldrain shape (`pixeldrain.com/u/<id>` →
+   `pixeldrain.com/api/file/<id>?download`) and will otherwise follow the first
+   `.apk` link it finds on the page — but a direct link is one less thing to
+   break.
 3. Update the secret:
    * GitHub UI → Settings → Secrets → `BASE_APK_URL` → *Update*; **or**
    * `gh secret set BASE_APK_URL --body "https://…/shadow-hunter-1.0.xx.apk"`
