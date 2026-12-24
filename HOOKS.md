@@ -56,6 +56,9 @@ declaration, so there is no method RVA for those rows).
 | 19 | Free Upgrade/Ascend/Evolve Set Weapon & Armor | `AscendEquipmentCmd.CheckMaterial()` | hook | `Assembly-CSharp.dll / SH.Feature.E` | `0` | `bool` | `dump/dump_il2cpp.cs:320036` | `0x1F06AA8` |
 | 19 | Free Upgrade/Ascend/Evolve Set Weapon & Armor | `EvolveEquipmentCmd.CheckMaterial()` | hook | `Assembly-CSharp.dll / SH.Feature.E` | `0` | `bool` | `dump/dump_il2cpp.cs:320788` | `0x1F0A11C` |
 | 30 | Unlock All Characters (free create) | `CharacterSelectionUtils.IsAvailableCreateFree()` | hook | `Assembly-CSharp.dll / SH.Feature.CS` | `3` | `bool` | `dump/dump_il2cpp.cs:295228` | `0x2A68E2C` |
+| 26 | Unlimited Tickets | `GachaEventData.GetCurrentTicket()` | hook | `Assembly-CSharp.dll / SH.Feature.GachaEvent` | `0` | `ProtectedInt` | `dump/dump_il2cpp.cs:272287` | `0x29A6F1C` |
+| 26 | Unlimited Tickets | `FortuneBox2EventData.GetCurrentTicket()` | hook | `Assembly-CSharp.dll / SH.Feature.FortuneBox2` | `0` | `ProtectedInt` | `dump/dump_il2cpp.cs:275716` | `0x29C03F8` |
+| 27 | Free Shop Ancient Opals | `ConsumeAncientOpalParameter.get_Value()` | hook | `Assembly-CSharp.dll / SH.Feature.MS` | `0` | `ProtectedInt` | `dump/dump_il2cpp.cs:299883` | `0x2A86F80` |
 
 Notes per shipped feature:
 
@@ -90,6 +93,9 @@ Notes per shipped feature:
 * **19. Free Upgrade/Ascend/Evolve Set Weapon & Armor** — Ascend gate of the equipment command itself.
 * **19. Free Upgrade/Ascend/Evolve Set Weapon & Armor** — Evolve gate of the equipment command itself.
 * **30. Unlock All Characters (free create)** — Brief #12 (unlock all characters): the roster has no owned flag, the free-create gate IsAvailableCreateFree(groupId, UserData, ConfigManager) is the unlock surface.
+* **26. Unlimited Tickets** — Returns EntrySystem.ProtectedInt (8-byte string-backed struct, dump:102892). The hook calls the game own ProtectedInt.Parse(value) and returns that, so the runtime allocates/owns the string - nothing is faked in native code. Falls back to the original when Parse is not resolved.
+* **26. Unlimited Tickets** — Second ticket pool (fortune box event), same ProtectedInt return as the gacha event.
+* **27. Free Shop Ancient Opals** — The opal price is this getter (ProtectedInt). Returning Parse(0) makes the purchase cost nothing while ConsumeAncientOpalCmd.Execute keeps granting/saving; we change the price, not the success flag.
 
 ## B. Candidate features NOT shipped (KOSONG / deferred)
 
@@ -103,7 +109,5 @@ runtime verification.
 |---|---------|--------|-----|
 | 9 | Core Menu | KOSONG | Label is ambiguous and the dump has no core-menu type: every Core class is the sphere core conversion flow (ConvertCoreToEquipmentCmd at 217982); core actions ship through 15/19/28 instead of a separate menu. |
 | 16 | Orb Level 999 | KOSONG | No orb and no sphere level exists: SphereCollectData holds only collectId 0x10, si 0x18, isNew 0x20 and SphereProcess has quantity only. There is no level field or getter to set in all 225 sphere classes. |
-| 26 | Unlimited Tickets | DEFER | Surface exists but returns class ProtectedInt (string-backed, 102892) so a hook must return a GC object; ProtectedInt.Parse(int) 0x23ADB20 is the way in, needs a device to prove the GC keeps it alive. |
-| 27 | Free Shop Ancient Opals | DEFER | One Execute (0x28DB648) dispatches every currency (incl. ConsumeAncientOpalSignal 0xC8) and has no bool check to flip; skipping it would break the purchase instead of making it free. |
 | 28 | Auto Tier/Ascended Set | DEFER | enableOverrideSphere 0x123 + overrideSpheres 0x138 (List of SphereOverrideProfile: enable/rarity/setId/setSlot/socket) needs a managed List to be allocated from native code. |
 | 29 | Select Substat Type With Max Level | DEFER | The reroll picker is StatTypePicker.PickMultipleStatTypes(List, int) and the picked type is StatTypeChoose.Value 0x14; rewriting the returned list needs native List/array walking, so it waits for a device. |

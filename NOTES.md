@@ -51,12 +51,13 @@ prints exactly this, and CI runs it.
 
 ## 2. Features that were DROPPED (and why)
 
-**21 of the 27 requested features now ship** (15 from the first pass + 6 from a
-second, much deeper pass), and **6 remain** (2 `KOSONG`, 4 deferred).
-`HOOKS.md` section A therefore lists **24 shipped rows**: the 21 features, the 2
-infrastructure hooks (`Input.GetTouch`, `Time.set_timeScale`) and one extra
-surface that is not in the brief but gates everything else
-(`FeatureUnlockedData.HasUnlocked`).
+**26 of the 30 candidate features now ship** (15 from the first pass, 6 from the
+second pass, 2 more — the ticket and opal rows — from the third pass that the
+`ProtectedInt` struct unlocked), and **4 remain** (2 `KOSONG`, 2 deferred).
+`HOOKS.md` section A therefore lists **34 shipped rows**: the 26 features plus
+the infrastructure hooks (`Input.GetTouch`, `Time.set_timeScale`) and the extra
+surfaces that are not in the brief but gate everything else
+(`FeatureUnlockedData.HasUnlocked`, the second ticket pool).
 
 The brief numbering is kept below, with the `tools/features.tsv` id in brackets
 because the two drifted apart in the first pass (e.g. brief #8 "level max
@@ -81,17 +82,29 @@ hooks with no parameters at all, i.e. the lowest-risk hook shape that exists.
 | 18 | Free upgrade/ascend/evo — ancient weapon & spirit | Four `private bool CheckEnoughMaterial()` gates, each with a real RVA and exactly one overload: `SH.Feature.Spirit.Command.AscendSpiritCmd` **0x1EF5EC4** (316588), `EvolveSpiritCmd` **0x1EF69FC** (316795), `SH.Feature.AncientWeapon.AscendAncientWeaponCmd` **0x2072D7C** (373539), `EvolveAncientWeaponCmd` **0x2073C5C** (373858). Returning `true` skips the material requirement; it does not create items. The first pass searched for `AscendSpiritLogic` (a *logic* class) and concluded "no IL in the dump" — the commands were two lines below it in the index. | **SHIP** |
 | 19 | Free upgrade/ascend/evo — set weapon & armor | `SH.Feature.E.EquipmentUtilities::IsEnoughMaterialLevelUp(EquipmentCollectData, MainCharacterData, ConfigManager)` — RVA **0x1F33F34** (326791), plus `AscendEquipmentCmd::CheckMaterial()` **0x1F06AA8** (320036) and `EvolveEquipmentCmd::CheckMaterial()` **0x1F0A11C** (320788). Same pattern, and it also answers the "server-synced Command" worry: we never touch the spend path, only the check in front of it. | **SHIP** |
 
-### 2b. Still not shipped — 6 features
+### 2b. Still not shipped — 4 features
 
-These six are the honest residue. For each one the table names the exact place
+These four are the honest residue. Since the previous pass two of the six were
+recovered and are in the menu now:
+
+* **#26 Unlimited Tickets** — `ProtectedInt` is a **struct** (`string v; // 0x0`,
+  dump line 102895), not a class, so a hook can return it by value: the hook
+  calls the game's own `static ProtectedInt Parse(...)` (dump line 102921) and
+  hands the result back, which means the runtime allocates and tracks the
+  string. Nothing managed is fabricated in native code. Hooked on both pools:
+  `GachaEventData.GetCurrentTicket` (0x29A6F1C) and
+  `FortuneBox2EventData.GetCurrentTicket` (0x29C03F8).
+* **#27 Free Shop Ancient Opals** — the opal price has its own getter,
+  `SH.Feature.MS.ConsumeAncientOpalParameter::get_Value()` (RVA 0x2A86F80,
+  dump line 299883), *before* the generic `CheckAndConsumeResourcesCmd`. The hook
+  returns `Parse(0)`, so `ConsumeAncientOpalCmd.Execute()` still grants, saves
+  and emits its signal — we change the price, not the success flag. For each one the table names the exact place
 the feature would have to land, so nothing is hand-waved as "later".
 
 | # | Feature | Verdict | Evidence and reason |
 |---|---------|---------|---------------------|
 | 9 | Core Menu | KOSONG | The label does not map to an API: every `Core` class in the dump is the sphere-core *conversion* flow (`ConvertCoreToEquipmentCmd`, dump line 217982). There is no core menu, core tab or core toggle to switch on. What the label is usually after — cores that fit anywhere, cores that upgrade for free — is covered by #15 and #19. |
 | 16 | Orb Level 999 | KOSONG | There is no orb and no level to raise. `SphereCollectData` (dump line 218242) has exactly three fields — `collectId` 0x10, `si` 0x18, `isNew` 0x20 — and every one of the 225 sphere/orb classes was scanned for `Level`/`Exp`: the only hits are config `Tier`/`Rarity` enums (`SphereGenerateSlotInfo.get_Tier`, `SphereRarityInfo`) which are not numbers a menu can set to 999. |
-| 26 | Unlimited Tickets | DEFER | The surface exists and is now precisely known: `SH.Feature.GachaEvent.GachaEventData::GetCurrentTicket()` RVA **0x29A6F1C** (dump line 272287) returns **`EntrySystem.ProtectedInt`**, which is a *class* wrapping a **string** (`string v; // 0x0`, dump line 102895), not a struct. The way in is its public `static ProtectedInt Parse(int)` (RVA **0x23ADB20**, dump line 102921) — but a hook would have to hand the game a GC-managed object it does not own, and there is no way to prove on this machine that the IL2CPP Boehm GC keeps it alive. Wrong guess = crash in the gacha UI. Needs one run on a device. |
-| 27 | Free Shop Ancient Opals | DEFER | Every purchase funnels through `SH.Feature.U.CheckAndConsumeResourcesCmd::Execute()` (**0x28DB648**, dump line 244095), which dispatches on `ResourcesType` (ancient opals are `ConsumeAncientOpalSignal`, field 0xC8 of that command, dump line 243827). That method has **no** bool sub-check to flip — it checks *and* consumes in one pass and emits the success signal. Swallowing it would break the purchase (no reward, no signal) instead of making it free. The any-element gate for cores (#15) and free upgrades (#19) are the parts of "shop economy" that do have a clean seam. |
 | 28 | Auto Tier/Ascended Set | DEFER | The exact switch is `CheatTool.enableOverrideSphere` (**0x123**, line 155153) + `CheatTool.overrideSpheres` (**0x138**, line 155166) — a `List<SphereOverrideProfile>` whose element type is fully known and POD (`enable` 0x10, `rarity` 0x14, `setId` 0x18, `setSlot` 0x1C, `socket` 0x20, dump line 155195). What is missing is not knowledge but an allocator: filling that list needs a managed `List<T>` created from native code, which this template has no API for (`Il2CppGetMethodOffset` only resolves named methods; `List<SphereOverrideProfile>` is a generic instantiation). A guarded "mutate element 0 if the list is not empty" variant is possible, but it would silently do nothing on a build where the asset ships an empty list — worse than not shipping it. |
 | 29 | Select Substat Type With Max Level | DEFER | The reroll system is in the dump and the seam is known: `SH.Feature.UTS.RerollSystem.StatTypePicker::PickMultipleStatTypes(List<StatTypeChoose>, int)` RVA **0x1F94C88** (dump line 339287), with the picked type stored in `StatTypeChoose.Value` (**0x14**) and its weight in `AttributionRate` (**0x18**), dump lines 339343-339345. Rewriting the result means walking a `List<T>` (`_items`/`_size`) and a managed array from native code; together with `CheatTool.bypassCheckRandomSeed` (0xD6) it would be client-authoritative, which is exactly the kind of thing that must be tried on a device before it ships. |
 
@@ -247,8 +260,29 @@ logged the same way if missing (it is only *called*, not hooked).
       `DripFieldGet/Set/Ptr(..., 0x…)` literal outside the generated table, so a
       hand-typed offset cannot come back.
 
-17. **`forEnableCheckHack` is deliberately never touched.** `CheatTool` carries a
-    hack-detection arming flag (0x124). None of the 23 hooks write it, and the
+17. **Managed return values are borrowed from the game, not faked.** #26/#27
+    needed to return `EntrySystem.ProtectedInt` (a `struct { string v; }`, dump
+    line 102892) from a hook. Writing a struct with a hand-made pointer would put
+    a string into the game that the GC does not know about — the old reason these
+    two sat on `DEFER`. The fix is to call the game's own
+    `static ProtectedInt Parse(...)` (dump line 102921) and return *its* result:
+    the runtime allocates and tracks the string, the hook only forwards a struct
+    by value (8 bytes, returned in `x0`), and the whole path is skipped (original
+    method runs) when `Parse` does not resolve. That is why #26/#27 could ship
+    without a device run — the object ownership question is gone. What is still
+    untested on a device: the *UI* of the gacha/fortune-box screens re-reading the
+    value more than once per frame.
+
+18. **"Free opals" changes the price, not the result.** #27 hooks
+    `ConsumeAncientOpalParameter::get_Value()` (0x2A86F80) and returns `Parse(0)`,
+    so `ConsumeAncientOpalCmd.Execute()` runs unchanged: it still checks, still
+    grants the reward, still saves and still emits the success signal. The
+    alternative (swallowing the generic `CheckAndConsumeResourcesCmd.Execute`,
+    RVA 0x28DB648) was rejected in the previous pass because it would break the
+    purchase for *every* currency instead of making one of them free.
+
+19. **`forEnableCheckHack` is deliberately never touched.** `CheatTool` carries a
+    hack-detection arming flag (0x124). None of the 27 hook install sites write it, and the
     Developer Mode row (#22) uses `viewID` (0x14D) instead.
 
 ---
@@ -345,7 +379,7 @@ ConstructMenu.h`):
 * the floating `DRIP | CLIENT | APKMOD` chip (`##FloatingToggle`) is the
   template's, textures included.
 
-Only the *feature list* inside the content frame is ours (21 shipped features in
+Only the *feature list* inside the content frame is ours (26 shipped features in
 four tabs: Combat / Player / Progress / Unlock). Three deliberate deviations:
 
 1. **Textures are downscaled.** `IMAGE/{Logo,Logo2,Settings}.h` are 1–2 MB PNGs
@@ -363,3 +397,51 @@ four tabs: Combat / Player / Progress / Unlock). Three deliberate deviations:
    closest to `GScale 1.0`, the size the widget metrics in `Call_ImGui.h` were
    authored for (`DripCheckbox` row 42 px, `DripTab` 65 px, `DripSection` bar
    30 px). The layout itself is untouched.
+
+---
+
+## 8. Arena / online mode: the game does have anti-cheat
+
+The arena mode (2v2, `SH.Feature.Arena.*`) is not "single-player with a
+leaderboard" — it is server-backed, and the game ships its own data-integrity
+check. Everything below is from `dump/dump_il2cpp.cs`, nothing is inferred from
+behaviour we cannot see.
+
+**Client side (in the APK):**
+
+| Surface | Where | What it does |
+|---|---|---|
+| `CheatTool.forEnableCheckHack` | field **0x124** (dump 155157) | the developer-cheat object's own "run the hack check" arming flag. **We never write it** (see §4.19) |
+| `CheckDataHackCmd` | dump 103742 | the check itself: `IsUserDataHack(UserData, out List<EligibleCode>)` (103786), then a `ShowConfirmPopupSignal` and an `Action<bool>` callback |
+| `EligibleCode` | enum, dump line ~102960 | exactly what gets compared: `AncientOpal, Card, Diamond, Equipment, SkillShard, Gold, IAP, Level, Time, LocalBan` |
+| `LocalBanData` | dump 103287 | `bannedReason` (0x10) + `enableBanLocal` (0x18) — a local ban switch in the save |
+| `ChatUtils.IsUserDataHack(UserData, ConfigManager)` | RVA **0x2A59A78** | the same verdict, used to gate chat |
+| `ShowBannedPopupCmd` / `OnBannedByBlacklistCmd` | RVAs 0x216EF98 / 0x2164E14 | the ban popup flow — this is the only piece we neutralise (#7, UnBanned) |
+
+**Server side (`// Namespace: SH.Feature.Arena.Responses`, dump ~368078+):**
+
+`FindOpponentsRequest/Response` (matchmaking), `UploadCharacterDataRequest` +
+`UploadSimplifiedCharacterDataResponse` (the client **uploads its character
+stats**), `DownloadCharacterDataResponse` (the opponent's data comes from the
+server), `StatisticsStartMatch`/`StatisticsEndMatch` (every match is reported),
+`GetLeaderboardResponse`/`GetSeasonInfoResponse`/`ClaimReward`, and
+`BanResponse` — a server-side ban endpoint.
+
+**What that means for this mod**
+
+* Every feature here is client-side: we flip the game's own `CheatTool` flags or
+  hook value getters. Nothing is hidden from the server, it simply is not sent.
+* Arena results, ranking and season rewards are decided server-side, and the
+  categories the checker compares (`Level`, `Time`, `Gold`, `AncientOpal`,
+  `Equipment`, `IAP`) are exactly the ones the save-side features touch
+  (`Set Playtime`, `Server Time Offset`, `Level Max`, `Free Ancient Opals`,
+  gold/exp overrides). That is the realistic ban trigger, not the damage flag.
+* The mod therefore **does not** hook `CheckDataHackCmd`, `IsUserDataHack`, or
+  write `forEnableCheckHack`/`LocalBanData.enableBanLocal`. Bypassing the
+  detection is out of scope on purpose: in an online mode it is other players
+  and the account owner who pay for it, and it is the one thing that turns a
+  single-player mod into an anti-cheat arms race.
+* Practical advice that follows from the dump: use the menu in single-player
+  content; if arena is used at all, the safest configuration is the one that
+  touches no save values (`God Mode` left off, no playtime/clock/level/opal
+  changes) — and even then the match statistics are reported.

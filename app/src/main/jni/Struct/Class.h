@@ -201,6 +201,41 @@ namespace DripCheat {
             DripOffGen::CheatTool::enableWeightOverriding, DripOff::KIND_BOOL};
 }
 
+// ---------------------------------------------------------------------------
+// EntrySystem.ProtectedInt (dump/dump_il2cpp.cs:102892, 8 bytes)
+//
+// The game keeps a few currencies (gacha / fortune-box tickets, ancient-opal
+// price) inside this string-backed struct: `public string v; // 0x0`, plus
+// `static ProtectedInt Parse(int/long)` and `static int op_Implicit(...)`.
+//
+// A hook that returns one of these is NOT "allocating a managed object from
+// native code": we call the game's own ProtectedInt.Parse(value) and hand its
+// result straight back, so the runtime owns and tracks the string. The struct
+// is only passed through - no field inside it is read or written, so there is
+// no offset to route here (the 8-byte layout is all we need, and the
+// static_assert proves it).
+// ---------------------------------------------------------------------------
+struct DripProtectedInt {
+    void *v;   // EntrySystem.ProtectedInt.v - managed string, runtime owned
+};
+static_assert(sizeof(DripProtectedInt) == 0x08, "EntrySystem.ProtectedInt is 8 bytes");
+
+namespace DripProtected {
+    constexpr const char *kImage = DripCheat::kImage;   // Assembly-CSharp.dll
+    constexpr const char *kNs    = "EntrySystem";
+    constexpr const char *kCls   = "ProtectedInt";
+
+    // Resolved by *name* at bootstrap (DripProtectedResolve), never by RVA:
+    // `Parse` is overloaded (int/long), both produce the same struct and both
+    // have one parameter, so either resolution is fine.
+    typedef DripProtectedInt (*ParseFn)(long);
+    static ParseFn parse = nullptr;
+
+    inline bool ready() { return parse != nullptr; }
+    inline DripProtectedInt make(long value) { return parse(value); }
+    inline DripProtectedInt zero() { return DripProtectedInt{nullptr}; }
+}
+
 // SH.Combat.Stats.Stats::type - read by the get_BakedFloatValue hook to know
 // which stat the game is asking for.
 namespace DripStatsFields {

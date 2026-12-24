@@ -518,6 +518,50 @@ static void DripCheatSync() {
 }
 
 // ---------------------------------------------------------------------------
+// #26 Unlimited tickets - dump/dump_il2cpp.cs:272287 / 275716
+//   SH.Feature.GachaEvent.GachaEventData::GetCurrentTicket()      RVA 0x29A6F1C
+//   SH.Feature.FortuneBox2.FortuneBox2EventData::GetCurrentTicket() RVA 0x29C03F8
+//
+// Both return EntrySystem.ProtectedInt (8-byte struct, dump:102892). The hook
+// calls the game's own ProtectedInt.Parse() and returns that, so the string
+// inside the struct is allocated and tracked by the runtime - nothing is
+// fabricated in native code. If Parse did not resolve, the original runs.
+// ---------------------------------------------------------------------------
+static DripProtectedInt (*orig_GachaEventTicket)(void *) = nullptr;
+static DripProtectedInt (*orig_FortuneBoxTicket)(void *) = nullptr;
+
+static DripProtectedInt hook_GachaEventTicket(void *__this) {
+    if (orig_GachaEventTicket == nullptr) return DripProtected::zero();
+    if (g_UnlimitedTickets && DripProtected::ready())
+        return DripProtected::make((long) g_TicketCount);
+    return orig_GachaEventTicket(__this);
+}
+
+static DripProtectedInt hook_FortuneBoxTicket(void *__this) {
+    if (orig_FortuneBoxTicket == nullptr) return DripProtected::zero();
+    if (g_UnlimitedTickets && DripProtected::ready())
+        return DripProtected::make((long) g_TicketCount);
+    return orig_FortuneBoxTicket(__this);
+}
+
+// ---------------------------------------------------------------------------
+// #27 Free ancient opals - dump/dump_il2cpp.cs:299868 (SH.Feature.MS)
+//   ConsumeAncientOpalParameter::get_Value()   RVA 0x2A86F80
+//
+// The price of the purchase is this getter, so returning Parse(0) makes the
+// purchase cost nothing while the rest of ConsumeAncientOpalCmd.Execute()
+// (grant, save, metrics) still runs. Pricing it at 0 is honest: we change the
+// price, not the "did it succeed" result.
+// ---------------------------------------------------------------------------
+static DripProtectedInt (*orig_OpalPrice)(void *) = nullptr;
+
+static DripProtectedInt hook_OpalPrice(void *__this) {
+    if (orig_OpalPrice == nullptr) return DripProtected::zero();
+    if (g_FreeOpals && DripProtected::ready()) return DripProtected::make(0L);
+    return orig_OpalPrice(__this);
+}
+
+// ---------------------------------------------------------------------------
 // install
 // ---------------------------------------------------------------------------
 static bool DripHookMethod(const char *image, const char *ns, const char *cls, const char *method,
@@ -616,6 +660,25 @@ static void DripInstallHooks() {
     // get_MaxKey is not hooked, it is *called* from hook_CurrentKeyNow.
     orig_get_MaxKey = (int (*)(void *)) Il2CppGetMethodOffset(img, "SH.Key", "KeyData", "get_MaxKey", 0);
     if (orig_get_MaxKey == nullptr) LOGI("offset 0: KeyData::get_MaxKey");
+
+    // #26 / #27 need the game's own ProtectedInt.Parse to build the return
+    // value; resolved by name, and the two hooks below fall back to the
+    // original method when it is not available.
+    DripProtected::parse = (DripProtected::ParseFn) Il2CppGetMethodOffset(
+            DripProtected::kImage, DripProtected::kNs, DripProtected::kCls, "Parse", 1);
+    if (DripProtected::parse == nullptr) {
+        LOGI("offset 0: ProtectedInt::Parse");
+        g_HooksSkipped++;
+    } else {
+        LOGI("ProtectedInt::Parse resolved: %p", (void *) DripProtected::parse);
+    }
+
+    DripHookMethod(img, "SH.Feature.GachaEvent", "GachaEventData",
+                   "GetCurrentTicket", 0, (dobby_dummy_func_t) hook_GachaEventTicket, (dobby_dummy_func_t *) &orig_GachaEventTicket);
+    DripHookMethod(img, "SH.Feature.FortuneBox2", "FortuneBox2EventData",
+                   "GetCurrentTicket", 0, (dobby_dummy_func_t) hook_FortuneBoxTicket, (dobby_dummy_func_t *) &orig_FortuneBoxTicket);
+    DripHookMethod(img, "SH.Feature.MS", "ConsumeAncientOpalParameter",
+                   "get_Value", 0, (dobby_dummy_func_t) hook_OpalPrice, (dobby_dummy_func_t *) &orig_OpalPrice);
 
     snprintf(g_StatusLine, sizeof(g_StatusLine), "hooks: %d installed / %d skipped",
              g_HooksInstalled, g_HooksSkipped);

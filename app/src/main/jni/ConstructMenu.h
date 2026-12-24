@@ -143,6 +143,7 @@ static void DripResetAll() {
     g_DevMode = false;
     g_Unbanned = g_LevelMaxAll = g_CoreAllElements = g_UnlockAllCharacters = false;
     g_GachaReward = g_FreeUpgradeSpirit = g_FreeUpgradeSet = false;
+    g_UnlimitedTickets = g_FreeOpals = false;
 }
 
 // ---------------------------------------------------------------------------
@@ -247,6 +248,16 @@ static void DripDrawProgress() {
         ImGuiX::DripSlider("Legendary Rate:", &g_GachaLegendaryRate, 0.0f, 1.0f, "%.2f");
         ImGui::Unindent(10.0f * ImGuiX::GScale);
     }
+
+    ImGuiX::DripCheckbox("Unlimited Tickets (gacha + fortune box)", &g_UnlimitedTickets);
+    if (g_UnlimitedTickets) {
+        ImGui::Indent(10.0f * ImGuiX::GScale);
+        ImGuiX::DripSliderInt("Ticket Count:", &g_TicketCount, 1, 9999);
+        ImGui::Unindent(10.0f * ImGuiX::GScale);
+    }
+
+    ImGuiX::DripSection("Shop");
+    ImGuiX::DripCheckbox("Free Ancient Opals", &g_FreeOpals);
 }
 
 static void DripDrawUnlock() {

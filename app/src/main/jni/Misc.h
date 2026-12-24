@@ -64,6 +64,9 @@ float g_GachaLegendaryRate = 1.0f;     //     CheatTool.shopCardLegendaryRate
 bool  g_FreeUpgradeSpirit = false;     // #18 AscendSpirit/EvolveSpirit/Ascend+EvolveAncientWeapon
 bool  g_FreeUpgradeSet = false;        // #19 IsEnoughMaterialLevelUp + Ascend/EvolveEquipment
 bool  g_UnlockAllCharacters = false;   // brief #12 CharacterSelectionUtils.IsAvailableCreateFree
+bool  g_UnlimitedTickets = false;      // #26 GachaEventData / FortuneBox2EventData.GetCurrentTicket
+int   g_TicketCount = 9999;            //     -> ProtectedInt.Parse(ticket count)
+bool  g_FreeOpals = false;             // #27 ConsumeAncientOpalParameter.get_Value -> Parse(0)
 
 // --- Player ---------------------------------------------------------------
 bool  g_LevelMax = false;             // MainCharacterData.GetLevel

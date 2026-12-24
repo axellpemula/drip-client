@@ -29,22 +29,26 @@ Requirements: arm64 device (armeabi-v7a and x86 are **not** built — the prebui
 
 ### Using the menu
 
+The window is the template's own: logo box + tab strip + gear, 1150×700 scaled
+by the menu scale (`GScale`), floating `DRIP | CLIENT | APKMOD` chip to open and
+close it.
+
 | Tab | What is there |
 |-----|----------------|
-| **COMBAT** | God Mode, High Damage (+ value), Instant Win, Enemy Cannot Attack |
-| **PLAYER** | Skill/Cooldown bypass, Attack Speed multiplier, Player Stats Scale, Game Speed |
-| **PROGRESSION** | Level Max, Set Playtime, Unlock All Maps (3 stars), Unlimited Keys, All Rarities On Gacha |
-| **UNLOCK** | Unlock All Costumes, Unlock All Features |
-| **INFO** | live status line, how many hooks installed/skipped, zero-offset log lines |
+| **Combat** | God Mode (+ HP override), High Damage (+ value), Instant Win, Enemies Cannot Attack, Skill No Cooldown, Attack Speed, Stats Scale, Game Speed |
+| **Player** | Max Level (display), Set Playtime, Unlimited Keys, Server Time Offset |
+| **Progress** | Unlock All Maps (star count), Level Max via EXP override, Free Ascend/Evolve (spirit + ancient weapon), Free Upgrade (set weapon/armor), All Rarities, Change Reward With Gacha (+ legendary rate), Unlimited Tickets (+ count), Free Ancient Opals |
+| **Unlock** | All Costume Colours, All Characters (free create), All Features, UnBanned Menu, Core: any element equippable, Developer Mode |
+| **⚙ gear** | menu scale, Reset All, Collapse, runtime panel (hooks installed/skipped, offsets live/drift, failed field checks, il2cpp base, screen) |
 
-`RESET` in the header writes every captured original value back — including the
-game's own `CheatTool` flags — so a "stuck" flag can always be cleared without
-restarting.
+`Reset All` writes every captured original value back — including the game's own
+`CheatTool` flags — so a "stuck" flag can always be cleared without restarting.
 
-If a feature does nothing: open **INFO**. A feature whose method could not be
-resolved is reported as `offset 0: <Class>::<Method>` in the menu *and* in
-logcat under the tag `KhanhMods`, and it is never hooked (no crash, no
-half-install).
+If a feature does nothing, open the gear: a method that could not be resolved is
+reported as `offset 0: <Class>::<Method>` in the menu *and* in logcat under the
+tag `KhanhMods`, and it is never hooked (no crash, no half-install). Field
+offsets are re-read from il2cpp metadata at runtime, so a shifted field shows up
+as `offsets: n drift` instead of writing into the wrong place.
 
 ---
 
@@ -143,7 +147,7 @@ names it `Base-<package>-<version>-mod.apk`. That build proves the pipeline
 | `tools/mine.sh` | dump indexer / verifier / HOOKS.md + offset-table generator (`index`, `find`, `unity-check`, `verify`, `gen`, `offsets [--check]`, `all`) |
 | `tools/gen_offsets.py` | writes `Struct/Offsets.gen.h` from the dump; `--check` fails on a stale table (CI gate) |
 | `tools/shrink_images.py` | derives the menu-size texture headers from `IMAGE/*.h` |
-| `tools/features.tsv` | the 27 feature candidates → dump evidence (21 ship, 2 KOSONG, 4 deferred) |
+| `tools/features.tsv` | the 30 feature candidates → dump evidence (26 ship, 2 KOSONG, 2 deferred) |
 | `tools/inject_manifest.py` | points `<application>` at the loader, sets `extractNativeLibs` |
 | `tools/Loader.smali.tpl` | smali template of `com.drip.client.Loader` (`System.loadLibrary("anogs")`) |
 | `app/src/main/jni/` | the payload: `Main.cpp`, `Hook.h`, `Struct/Class.h`, `ConstructMenu.h`, `Misc.h` |
