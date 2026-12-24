@@ -138,6 +138,7 @@ jobs:
           cd "$RUNNER_TEMP/wrapgen"
           curl -fsSL --retry 3 -o gradle.zip "https://services.gradle.org/distributions/gradle-${VER}-bin.zip"
           unzip -q gradle.zip
+          printf "rootProject.name = 'wrapgen'\n" > settings.gradle
           "gradle-${VER}/bin/gradle" wrapper --gradle-version "$VER" --distribution-type bin
           cp gradle/wrapper/gradle-wrapper.jar "$WS/gradle/wrapper/gradle-wrapper.jar"
           cp gradlew "$WS/gradlew"
