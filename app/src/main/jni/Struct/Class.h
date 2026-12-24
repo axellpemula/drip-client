@@ -70,6 +70,13 @@ struct DripTouch {
     float        m_AzimuthAngle;           // 0x40
 };
 
+// The hook returns the struct by value, so a layout drift is a hard crash:
+// let the compiler prove the numbers above instead of trusting the comment.
+static_assert(sizeof(DripVector2) == 0x08, "UnityEngine.Vector2 is 8 bytes");
+static_assert(sizeof(DripTouch) == 0x44, "UnityEngine.Touch is 0x44 bytes");
+static_assert(offsetof(DripTouch, m_Position) == 0x04, "Touch.m_Position @0x04");
+static_assert(offsetof(DripTouch, m_Phase) == 0x24, "Touch.m_Phase @0x24");
+
 // ---------------------------------------------------------------------------
 // SH.Combat.Stats.Stats  (dump/dump_il2cpp.cs:164532)
 // Only the StatsType tag is needed: the get_BakedFloatValue hook uses it to
