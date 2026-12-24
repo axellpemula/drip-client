@@ -66,7 +66,11 @@ jobs:
       - name: Prepare log capture
         run: |
           set -euo pipefail
-          printf '%s\n' 'exec > >(tee -a "$RUNNER_TEMP/build.log") 2>&1' > "$RUNNER_TEMP/bash_env.sh"
+          {
+            printf '%s\n' 'if [ -n "${DRIP_LOG_ARMED:-}" ]; then return 0 2>/dev/null || exit 0; fi'
+            printf '%s\n' 'export DRIP_LOG_ARMED=1'
+            printf '%s\n' 'exec > >(tee -a "$RUNNER_TEMP/build.log") 2>&1'
+          } > "$RUNNER_TEMP/bash_env.sh"
           echo "BASH_ENV=$RUNNER_TEMP/bash_env.sh" >> "$GITHUB_ENV"
           echo "log capture armed"
 
@@ -115,6 +119,30 @@ jobs:
           set -euo pipefail
           bash tools/mine.sh verify
           bash tools/mine.sh unity-check
+
+      # The repository ships gradlew + gradle-wrapper.properties but not the binary
+      # gradle-wrapper.jar (it is a 60 KB blob nobody wants in git), so the wrapper
+      # is completed here from the official distribution before it is used.
+      - name: Complete the Gradle wrapper
+        run: |
+          set -euo pipefail
+          WS="$GITHUB_WORKSPACE"
+          if [ -s "$WS/gradle/wrapper/gradle-wrapper.jar" ]; then
+            echo "gradle-wrapper.jar already present"
+            exit 0
+          fi
+          VER="$(sed -n 's|.*/gradle-\([0-9][0-9.]*\)-bin.zip.*|\1|p' "$WS/gradle/wrapper/gradle-wrapper.properties" | head -1)"
+          if [ -z "$VER" ]; then echo "::error::cannot read the Gradle version from gradle-wrapper.properties"; exit 1; fi
+          echo "wrapper jar for Gradle ${VER}"
+          mkdir -p "$RUNNER_TEMP/wrapgen"
+          cd "$RUNNER_TEMP/wrapgen"
+          curl -fsSL --retry 3 -o gradle.zip "https://services.gradle.org/distributions/gradle-${VER}-bin.zip"
+          unzip -q gradle.zip
+          "gradle-${VER}/bin/gradle" wrapper --gradle-version "$VER" --distribution-type bin
+          cp gradle/wrapper/gradle-wrapper.jar "$WS/gradle/wrapper/gradle-wrapper.jar"
+          cp gradlew "$WS/gradlew"
+          chmod +x "$WS/gradlew"
+          ls -l "$WS/gradle/wrapper/" "$WS/gradlew"
 
       - name: Build libanogs.so (./gradlew :app:assembleDebug)
         run: |
