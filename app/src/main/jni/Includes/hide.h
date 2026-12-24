@@ -21,6 +21,17 @@ using zygisk::Api;
 using zygisk::AppSpecializeArgs;
 using zygisk::ServerSpecializeArgs;
 
+// ---------------------------------------------------------------------------
+// Zygisk module state (this file used to be pasted right after the template's
+// own globals, so the three names below were implicitly defined there).
+// `enable_hack` is what the module reports to the zygisk daemon; with it set to
+// false the payload library is never loaded into an unrelated app.
+// ---------------------------------------------------------------------------
+static bool   enable_hack   = false;
+static char  *game_data_dir = nullptr;
+
+int isGame(JNIEnv *env, jstring appDataDir);
+
 class MyModule : public zygisk::ModuleBase {
 public:
     void onLoad(Api *api, JNIEnv *genv) override {
@@ -77,7 +88,7 @@ int isGame(JNIEnv *env, jstring appDataDir) {
             return 0;
         }
     }
-    if (strcmp(package_name, OBFUSCATE("com.dts.freefireth")) == 0) {
+    if (strcmp(package_name, OBFUSCATE("com.eapublishing.dhsw.free")) == 0) {
         LOGI(OBFUSCATE("detect game: %s"), package_name);
         game_data_dir = new char[strlen(app_data_dir) + 1];
         strcpy(game_data_dir, app_data_dir);
