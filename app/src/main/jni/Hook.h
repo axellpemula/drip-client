@@ -90,7 +90,7 @@ static bool DripIsOffensiveStat(int type) {
 static float hook_get_BakedFloatValue(void *_this) {
     if (_this == nullptr) return 0.0f;
     float value = (orig_get_BakedFloatValue != nullptr) ? orig_get_BakedFloatValue(_this) : 0.0f;
-    const int type = DripFieldGet<int32_t>(_this, 0x10);
+    const int type = DripFieldGet<int32_t>(_this, DripStatsFields::TYPE);
     if (g_StatsScale && DripIsOffensiveStat(type)) value *= g_StatsScaleMul;
     if (g_AttackSpeedUp && (type == DRIP_STAT_ATK_SPEED || type == DRIP_STAT_CAST_SPEED)) value *= g_AttackSpeedMul;
     return value;
@@ -351,14 +351,65 @@ struct DripCheatSnapshot {
     bool  blockInputMonster;
     bool  turnOffTakeDmg;
     bool  viewID;
-    bool  enableExpOverriding;          // 0x49  / 155091
-    int   expOverridingValue;           // 0x4C  / 155092
-    bool  bypassCheckRandomSeed;        // 0xD6  / 155128
-    bool  overrideLegendaryRate;        // 0x132 / 155164
-    float legendaryRate;                // 0x134 / 155165
+    bool  enableExpOverriding;
+    int   expOverridingValue;
+    bool  bypassCheckRandomSeed;
+    bool  overrideLegendaryRate;
+    float legendaryRate;
 };
 
 static DripCheatSnapshot g_CheatSnap = {};
+
+// ---------------------------------------------------------------------------
+// offset-update mechanism (hard rule)
+//
+// Before a single field is read or written, every DripOff::Field the module
+// compiled in is re-resolved from il2cpp metadata: if the game build moved a
+// field, the live offset replaces the dumped one for the rest of the session.
+// The dumped value in Struct/Offsets.gen.h stays as the fallback for the case
+// where the metadata is not readable yet.
+// ---------------------------------------------------------------------------
+static void DripOffsetsUpdate() {
+    DripOff::g_UpdatedByIl2Cpp = 0;
+    DripOff::g_DriftedOffsets = 0;
+    for (int i = 0; i < DripOff::g_FieldCount; ++i) {
+        DripOff::Field *f = DripOff::g_Fields[i];
+        size_t live = Il2CppGetFieldOffset(f->image, f->ns, f->cls, f->name);
+        if (live == (size_t) -1 || live == 0) continue;   // keep the dumped offset
+        f->liveOffset = live;
+        DripOff::g_UpdatedByIl2Cpp++;
+        if (live != f->dumpOffset && !f->driftLogged) {
+            f->driftLogged = true;
+            DripOff::g_DriftedOffsets++;
+            LOGI("offset drift: %s::%s dump=0x%zX live=0x%zX (using live)",
+                 f->cls, f->name, f->dumpOffset, live);
+        }
+    }
+    g_OffsetResolved = DripOff::g_UpdatedByIl2Cpp;
+    g_OffsetDrift = DripOff::g_DriftedOffsets;
+    LOGI("offsets: %d/%d resolved from il2cpp, %d drifted from the dump",
+         DripOff::g_UpdatedByIl2Cpp, DripOff::g_FieldCount, DripOff::g_DriftedOffsets);
+}
+
+// A bool that is not 0/1 means the offset no longer points at that field. The
+// result is shown in the menu; DripCheatSetBool() refuses writes to any field
+// that fails the check.
+static void DripOffsetSelfCheck(void *tool) {
+    if (tool == nullptr) return;
+    int checked = 0, bad = 0;
+    for (int i = 0; i < DripOff::g_FieldCount; ++i) {
+        DripOff::Field *f = DripOff::g_Fields[i];
+        if (f->kind != DripOff::KIND_BOOL) continue;
+        checked++;
+        if (!DripOff::ByteLooksLikeBool(tool, f->value())) {
+            bad++;
+            if (bad <= 8) LOGI("offset check failed: %s::%s @0x%zX", f->cls, f->name, f->value());
+        }
+    }
+    g_OffsetFieldsChecked = checked;
+    g_OffsetFieldsBad = bad;
+    LOGI("offset self-check: %d bool fields, %d suspicious", checked, bad);
+}
 
 static void *DripGetCheatTool() {
     void *tool = nullptr;
@@ -367,7 +418,24 @@ static void *DripGetCheatTool() {
     return tool;
 }
 
+// Guarded write: a bool field is only written when the offset still lands on a
+// 0/1 byte. If it does not, the offset layer is out of date for that field and
+// the module refuses the write instead of flipping a random byte.
+static inline void DripCheatSetBool(void *tool, DripOff::Field &field, bool value) {
+    if (tool == nullptr) return;
+    if (!DripOff::ByteLooksLikeBool(tool, field.value())) {
+        g_OffsetWritesRefused++;
+        LOGI("write refused: %s::%s @0x%zX is not a bool", field.cls, field.name, field.value());
+        return;
+    }
+    DripFieldSet<bool>(tool, field, value);
+}
+
 static void DripCheatCapture(void *tool) {
+    // offsets first: everything below reads through DripCheat::<FIELD>.value()
+    DripOffsetsUpdate();
+    DripOffsetSelfCheck(tool);
+
     g_CheatSnap.tool                       = tool;
     g_CheatSnap.enableDamageOverriding     = DripFieldGet<bool>(tool, DripCheat::ENABLE_DAMAGE_OVERRIDING);
     g_CheatSnap.damageOverridingValue      = DripFieldGet<int32_t>(tool, DripCheat::DAMAGE_OVERRIDING_VALUE);
@@ -402,32 +470,32 @@ static void DripCheatSync() {
     g_HackToolReady = true;
     if (!g_CheatSnap.valid || g_CheatSnap.tool != tool) DripCheatCapture(tool);
 
-    DripFieldSet<bool>(tool, DripCheat::TURN_OFF_TAKE_DMG,
+    DripCheatSetBool(tool, DripCheat::TURN_OFF_TAKE_DMG,
                        g_GodMode ? true : g_CheatSnap.turnOffTakeDmg);
-    DripFieldSet<bool>(tool, DripCheat::ENABLE_HP_OVERRIDING,
+    DripCheatSetBool(tool, DripCheat::ENABLE_HP_OVERRIDING,
                        g_GodMode ? true : g_CheatSnap.enableHpOverriding);
     DripFieldSet<int32_t>(tool, DripCheat::HP_OVERRIDING_VALUE,
                           g_GodMode ? g_GodModeHp : g_CheatSnap.hpOverridingValue);
 
-    DripFieldSet<bool>(tool, DripCheat::ENABLE_DAMAGE_OVERRIDING,
+    DripCheatSetBool(tool, DripCheat::ENABLE_DAMAGE_OVERRIDING,
                        g_HighDamage ? true : g_CheatSnap.enableDamageOverriding);
     DripFieldSet<int32_t>(tool, DripCheat::DAMAGE_OVERRIDING_VALUE,
                           g_HighDamage ? g_DamageOverride : g_CheatSnap.damageOverridingValue);
 
-    DripFieldSet<bool>(tool, DripCheat::ENABLE_MONSTER_INSTANT_DEATH,
+    DripCheatSetBool(tool, DripCheat::ENABLE_MONSTER_INSTANT_DEATH,
                        g_InstantWin ? true : g_CheatSnap.enableMonsterInstantDeath);
-    DripFieldSet<bool>(tool, DripCheat::BLOCK_INPUT_MONSTER,
+    DripCheatSetBool(tool, DripCheat::BLOCK_INPUT_MONSTER,
                        g_EnemyNoAttack ? true : g_CheatSnap.blockInputMonster);
-    DripFieldSet<bool>(tool, DripCheat::ACTIVE_SKILL_FREE_CAST,
+    DripCheatSetBool(tool, DripCheat::ACTIVE_SKILL_FREE_CAST,
                        g_SkillNoCooldown ? true : g_CheatSnap.activeSkillFreeCast);
-    DripFieldSet<bool>(tool, DripCheat::OPEN_ALL_MAP,
+    DripCheatSetBool(tool, DripCheat::OPEN_ALL_MAP,
                        g_UnlockAllMaps ? true : g_CheatSnap.openAllMap);
-    DripFieldSet<bool>(tool, DripCheat::BYPASS_SKILL_RARITY,
+    DripCheatSetBool(tool, DripCheat::BYPASS_SKILL_RARITY,
                        g_AllRarity ? true : g_CheatSnap.bypassSkillRarity);
-    DripFieldSet<bool>(tool, DripCheat::VIEW_ID,
+    DripCheatSetBool(tool, DripCheat::VIEW_ID,
                        g_DevMode ? true : g_CheatSnap.viewID);
 
-    DripFieldSet<bool>(tool, DripCheat::ENABLE_TIME_OFFSET,
+    DripCheatSetBool(tool, DripCheat::ENABLE_TIME_OFFSET,
                        g_TimeOffset ? true : g_CheatSnap.enableTimeOffset);
     DripFieldSet<int32_t>(tool, DripCheat::OFFSET_DAYS,
                           g_TimeOffset ? g_OffsetDays : g_CheatSnap.offsetDays);
@@ -435,15 +503,15 @@ static void DripCheatSync() {
                           g_TimeOffset ? g_OffsetHours : g_CheatSnap.offsetHours);
 
     // #8 - the game's own exp override (level max for every character)
-    DripFieldSet<bool>(tool, DripCheat::ENABLE_EXP_OVERRIDING,
+    DripCheatSetBool(tool, DripCheat::ENABLE_EXP_OVERRIDING,
                        g_LevelMaxAll ? true : g_CheatSnap.enableExpOverriding);
     DripFieldSet<int32_t>(tool, DripCheat::EXP_OVERRIDING_VALUE,
                           g_LevelMaxAll ? g_LevelMaxAllExp : g_CheatSnap.expOverridingValue);
 
     // #17 - client-authoritative roll + forced legendary rate
-    DripFieldSet<bool>(tool, DripCheat::BYPASS_CHECK_RANDOM_SEED,
+    DripCheatSetBool(tool, DripCheat::BYPASS_CHECK_RANDOM_SEED,
                        g_GachaReward ? true : g_CheatSnap.bypassCheckRandomSeed);
-    DripFieldSet<bool>(tool, DripCheat::OVERRIDE_SHOP_CARD_LEGENDARY_RATE,
+    DripCheatSetBool(tool, DripCheat::OVERRIDE_SHOP_CARD_LEGENDARY_RATE,
                        g_GachaReward ? true : g_CheatSnap.overrideLegendaryRate);
     DripFieldSet<float>(tool, DripCheat::SHOP_CARD_LEGENDARY_RATE,
                         g_GachaReward ? g_GachaLegendaryRate : g_CheatSnap.legendaryRate);

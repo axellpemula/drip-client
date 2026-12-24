@@ -6,13 +6,18 @@
 // one printed by the dumper, so it is relative to the Il2CppObject pointer
 // (klass @0x00, monitor @0x08, first field @0x10).
 //
-// Nothing here is guessed: each struct/offset carries the dump line it came
-// from. Run `tools/mine.sh gen` to re-verify against dump/dump_il2cpp.cs.
+// Nothing here is guessed: every field offset comes from Struct/Offsets.gen.h,
+// which is generated from dump/dump_il2cpp.cs (`tools/mine.sh offsets`) and
+// drift-checked in CI. Nothing in this file is a raw offset literal any more:
+// each field is a DripOff::Field, so the value can be *updated* from il2cpp
+// metadata at runtime (see Struct/Offsets.h).
 // ---------------------------------------------------------------------------
 
 #include <cstdint>
 #include <cstddef>
 #include <cstring>
+
+#include "Offsets.h"
 
 extern bool g_IsGameReady;
 
@@ -119,25 +124,89 @@ namespace DripCheat {
     constexpr const char *kCheatNs    = "SH.CB.HT";
     constexpr const char *kCheatCls   = "CheatTool";
 
-    constexpr size_t ENABLE_DAMAGE_OVERRIDING   = 0x1C; // 155079
-    constexpr size_t DAMAGE_OVERRIDING_VALUE    = 0x20; // 155081
-    constexpr size_t ENABLE_HP_OVERRIDING       = 0x30; // 155088
-    constexpr size_t HP_OVERRIDING_VALUE        = 0x34; // 155089
-    constexpr size_t ACTIVE_SKILL_FREE_CAST     = 0x48; // 155096
-    constexpr size_t BYPASS_SKILL_RARITY        = 0x8D; // 155108
-    constexpr size_t OPEN_ALL_MAP               = 0x8E; // 155109
-    constexpr size_t ENABLE_TIME_OFFSET         = 0xA8; // 155118
-    constexpr size_t OFFSET_DAYS                = 0xAC; // 155119
-    constexpr size_t OFFSET_HOURS               = 0xB0; // 155120
-    constexpr size_t ENABLE_MONSTER_INSTANT_DEATH = 0xD8; // 155130
-    constexpr size_t BLOCK_INPUT_MONSTER        = 0x12A; // 155160
-    constexpr size_t TURN_OFF_TAKE_DMG          = 0x14C; // 155172
-    constexpr size_t VIEW_ID                    = 0x14D; // 155173
-    constexpr size_t ENABLE_EXP_OVERRIDING      = 0x49;  // 155091
-    constexpr size_t EXP_OVERRIDING_VALUE       = 0x4C;  // 155092
-    constexpr size_t BYPASS_CHECK_RANDOM_SEED   = 0xD6;  // 155128
-    constexpr size_t OVERRIDE_SHOP_CARD_LEGENDARY_RATE = 0x132; // 155164
-    constexpr size_t SHOP_CARD_LEGENDARY_RATE   = 0x134; // 155165
+    // One DripOff::Field per CheatTool member the mod writes. The last number
+    // in each initialiser is the generated dump offset; the value actually used
+    // is Field::value(), which prefers the offset il2cpp reports at runtime.
+    static DripOff::Field ENABLE_DAMAGE_OVERRIDING{
+            kImage, kCheatNs, kCheatCls, "enableDamageOverriding",
+            DripOffGen::CheatTool::enableDamageOverriding, DripOff::KIND_BOOL};
+    static DripOff::Field DAMAGE_OVERRIDING_VALUE{
+            kImage, kCheatNs, kCheatCls, "damageOverridingValue",
+            DripOffGen::CheatTool::damageOverridingValue, DripOff::KIND_INT};
+    static DripOff::Field ENABLE_HP_OVERRIDING{
+            kImage, kCheatNs, kCheatCls, "enableHPOverriding",
+            DripOffGen::CheatTool::enableHPOverriding, DripOff::KIND_BOOL};
+    static DripOff::Field HP_OVERRIDING_VALUE{
+            kImage, kCheatNs, kCheatCls, "hpOverridingValue",
+            DripOffGen::CheatTool::hpOverridingValue, DripOff::KIND_INT};
+    static DripOff::Field ACTIVE_SKILL_FREE_CAST{
+            kImage, kCheatNs, kCheatCls, "activeSkillFreeCast",
+            DripOffGen::CheatTool::activeSkillFreeCast, DripOff::KIND_BOOL};
+    static DripOff::Field BYPASS_SKILL_RARITY{
+            kImage, kCheatNs, kCheatCls, "bypassSkillRarity",
+            DripOffGen::CheatTool::bypassSkillRarity, DripOff::KIND_BOOL};
+    static DripOff::Field OPEN_ALL_MAP{
+            kImage, kCheatNs, kCheatCls, "openAllMap",
+            DripOffGen::CheatTool::openAllMap, DripOff::KIND_BOOL};
+    static DripOff::Field ENABLE_TIME_OFFSET{
+            kImage, kCheatNs, kCheatCls, "enableTimeOffset",
+            DripOffGen::CheatTool::enableTimeOffset, DripOff::KIND_BOOL};
+    static DripOff::Field OFFSET_DAYS{
+            kImage, kCheatNs, kCheatCls, "offsetDays",
+            DripOffGen::CheatTool::offsetDays, DripOff::KIND_INT};
+    static DripOff::Field OFFSET_HOURS{
+            kImage, kCheatNs, kCheatCls, "offsetHours",
+            DripOffGen::CheatTool::offsetHours, DripOff::KIND_INT};
+    static DripOff::Field ENABLE_MONSTER_INSTANT_DEATH{
+            kImage, kCheatNs, kCheatCls, "enableMonsterInstantDeath",
+            DripOffGen::CheatTool::enableMonsterInstantDeath, DripOff::KIND_BOOL};
+    static DripOff::Field BLOCK_INPUT_MONSTER{
+            kImage, kCheatNs, kCheatCls, "blockInputMonster",
+            DripOffGen::CheatTool::blockInputMonster, DripOff::KIND_BOOL};
+    static DripOff::Field TURN_OFF_TAKE_DMG{
+            kImage, kCheatNs, kCheatCls, "turnOffTakeDmg",
+            DripOffGen::CheatTool::turnOffTakeDmg, DripOff::KIND_BOOL};
+    static DripOff::Field VIEW_ID{
+            kImage, kCheatNs, kCheatCls, "viewID",
+            DripOffGen::CheatTool::viewID, DripOff::KIND_BOOL};
+    static DripOff::Field ENABLE_EXP_OVERRIDING{
+            kImage, kCheatNs, kCheatCls, "enableExpOverriding",
+            DripOffGen::CheatTool::enableExpOverriding, DripOff::KIND_BOOL};
+    static DripOff::Field EXP_OVERRIDING_VALUE{
+            kImage, kCheatNs, kCheatCls, "expOverridingValue",
+            DripOffGen::CheatTool::expOverridingValue, DripOff::KIND_INT};
+    static DripOff::Field BYPASS_CHECK_RANDOM_SEED{
+            kImage, kCheatNs, kCheatCls, "bypassCheckRandomSeed",
+            DripOffGen::CheatTool::bypassCheckRandomSeed, DripOff::KIND_BOOL};
+    static DripOff::Field OVERRIDE_SHOP_CARD_LEGENDARY_RATE{
+            kImage, kCheatNs, kCheatCls, "overrideShopCardLegendaryRate",
+            DripOffGen::CheatTool::overrideShopCardLegendaryRate, DripOff::KIND_BOOL};
+    static DripOff::Field SHOP_CARD_LEGENDARY_RATE{
+            kImage, kCheatNs, kCheatCls, "shopCardLegendaryRate",
+            DripOffGen::CheatTool::shopCardLegendaryRate, DripOff::KIND_FLOAT};
+
+    // Fields the menu never writes but that the runtime check still reads, so a
+    // shifted CheatTool layout is reported instead of silently mistyped.
+    static DripOff::Field CRIT_CHANCE_OVERRIDING{
+            kImage, kCheatNs, kCheatCls, "critChanceOverriding",
+            DripOffGen::CheatTool::critChanceOverriding, DripOff::KIND_BOOL};
+    static DripOff::Field ENABLE_GOLD_OVERRIDING{
+            kImage, kCheatNs, kCheatCls, "enableGoldOverriding",
+            DripOffGen::CheatTool::enableGoldOverriding, DripOff::KIND_BOOL};
+    static DripOff::Field ENABLE_DROP_RATE_OVERRIDING{
+            kImage, kCheatNs, kCheatCls, "enableDropRateOverriding",
+            DripOffGen::CheatTool::enableDropRateOverriding, DripOff::KIND_BOOL};
+    static DripOff::Field ENABLE_WEIGHT_OVERRIDING{
+            kImage, kCheatNs, kCheatCls, "enableWeightOverriding",
+            DripOffGen::CheatTool::enableWeightOverriding, DripOff::KIND_BOOL};
+}
+
+// SH.Combat.Stats.Stats::type - read by the get_BakedFloatValue hook to know
+// which stat the game is asking for.
+namespace DripStatsFields {
+    static DripOff::Field TYPE{
+            DripCheat::kImage, "SH.Combat.Stats", "Stats", "type",
+            DripOffGen::Stats::type, DripOff::KIND_INT};
 }
 
 // ---------------------------------------------------------------------------

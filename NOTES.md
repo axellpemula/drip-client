@@ -229,7 +229,25 @@ logged the same way if missing (it is only *called*, not hooked).
     reject later — the exact behaviour is on the "must be tested on a device"
     list.
 
-16. **`forEnableCheckHack` is deliberately never touched.** `CheatTool` carries a
+16. **Field offsets are never inlined (hard rule).** The first version wrote
+    field offsets as literals next to the code that used them
+    (`DripFieldSet<bool>(tool, 0x14C, ...)`). That is now forbidden: every field
+    the module touches is declared once in `Struct/Class.h` as a
+    `DripOff::Field`, whose value comes from the generated table
+    `Struct/Offsets.gen.h` (`tools/mine.sh offsets`, 134 fields from the dump)
+    and is then **updated at runtime** from il2cpp's own metadata
+    (`Il2CppGetFieldOffset` → `il2cpp_field_get_offset`) the first time the
+    `CheatTool` instance is resolved. Three consequences:
+    * if a game update shifts a field, the live offset wins and the dump value is
+      only the fallback (the drift is logged as `offset drift: <cls>::<field>`);
+    * every `bool` field is read back before the first write — a byte that is not
+      0/1 means the offset no longer points at that field, so the write is
+      refused and counted in the menu (`Offset check: n/m fields failed`);
+    * CI runs `tools/mine.sh offsets --check` plus a grep that fails on any
+      `DripFieldGet/Set/Ptr(..., 0x…)` literal outside the generated table, so a
+      hand-typed offset cannot come back.
+
+17. **`forEnableCheckHack` is deliberately never touched.** `CheatTool` carries a
     hack-detection arming flag (0x124). None of the 23 hooks write it, and the
     Developer Mode row (#22) uses `viewID` (0x14D) instead.
 
@@ -302,3 +320,46 @@ The APK is 1.19 GB (the game's own assets), which drives most of these calls:
 * **No runtime verification was possible in this environment** (no Android
   device, no game binary). Everything above is verified against the dump and by
   a green CI build + `apksigner verify`, not by playing the game.
+
+---
+
+## 7. Menu look (restored to the template)
+
+The second rewrite of `ConstructMenu.h` had grown its own layout — centred
+980×620 window, a left tab strip, `SetWindowFontScale(scale * 0.72f)`, custom
+paddings — which is why it looked "broken" compared to the original template.
+It is back on the template's chrome (`git show e05b5ae:app/src/main/jni/
+ConstructMenu.h`):
+
+* window is a fixed `1150×700 × GScale` with `NoTitleBar|NoResize|NoScrollbar`;
+* `ImGuiX::SetupDripStyle(3.5f × {0.65, 0.75, 0.90, 1.05, 1.20})` — `GScale` is
+  1.0 at the default, and the scale combo in the settings page re-applies it;
+* top bar = `LogoBox` child (`100 × GScale` tall, logo drawn padded `10 × GScale`)
+  + `NavBox` child with four `DripTab`s (`160 × GScale`, gap `10`) + the settings
+  picture (`90 × GScale` by `1.5×`) on the right;
+* content = `ContentFrame` child, `Indent(5 × GScale)`,
+  `PushItemWidth(avail - 25 × GScale)`, `AlwaysVerticalScrollbar`, sections
+  written as `DripSection` → `DripCheckbox`/`DripSlider`/`DripCombo` rows;
+* settings page keeps the template's `SettingsLeft` (180 × GScale) +
+  `SettingsRight` split, plus the runtime/offset panel;
+* the floating `DRIP | CLIENT | APKMOD` chip (`##FloatingToggle`) is the
+  template's, textures included.
+
+Only the *feature list* inside the content frame is ours (21 shipped features in
+four tabs: Combat / Player / Progress / Unlock). Three deliberate deviations:
+
+1. **Textures are downscaled.** `IMAGE/{Logo,Logo2,Settings}.h` are 1–2 MB PNGs
+   written as C arrays; including them as-is added ~5 MB to `libanogs.so` and
+   minutes of compile time for an image the menu draws at ~150 px.
+   `tools/shrink_images.py` derives `IMAGE/Drip{Logo,Logo2,Settings}.h`
+   (256×171 / 96×96 / 160×107, same pictures). The originals stay in the tree
+   untouched.
+2. **No ghost/tatu image buttons and no ESP.** Those template toggles drive
+   features this build does not ship; drawing their buttons would be a lie.
+3. **Scale labels are honest and the default moved to 105 %.** The template
+   labelled its ladder `100 % … 200 %` while `GScale` was `0.65 … 1.20`, and
+   started at the smallest step (a 747×455 window at 22.75 px text). The combo
+   now shows the real `GScale` (`65 % … 120 %`) and starts at 105 % — the step
+   closest to `GScale 1.0`, the size the widget metrics in `Call_ImGui.h` were
+   authored for (`DripCheckbox` row 42 px, `DripTab` 65 px, `DripSection` bar
+   30 px). The layout itself is untouched.

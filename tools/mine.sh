@@ -19,6 +19,8 @@
 #   tools/mine.sh unity-check    report Time::set_timeScale / Input::GetTouch
 #   tools/mine.sh gen            (re)generate HOOKS.md from tools/features.tsv
 #   tools/mine.sh verify         fail if any SHIP row is missing/unhookable
+#   tools/mine.sh offsets        (re)generate Struct/Offsets.gen.h from the dump
+#   tools/mine.sh offsets --check  fail if the offset table is stale
 # ---------------------------------------------------------------------------
 set -euo pipefail
 
@@ -278,12 +280,17 @@ MID
     echo "[mine] wrote $OUT_MD"
 }
 
+do_offsets() {
+    python3 tools/gen_offsets.py ${1:-}
+}
+
 case "${1:-gen}" in
     index)       do_index ;;
     find)        shift; do_find "$@" ;;
     unity-check) do_unity_check ;;
     verify)      do_verify ;;
     gen)         do_gen ;;
+    offsets)     shift || true; do_offsets "${1:-}" ;;
     all)         do_index; do_unity_check; do_verify; do_gen ;;
-    *) echo "usage: $0 {index|find|unity-check|verify|gen|all}" >&2; exit 2 ;;
+    *) echo "usage: $0 {index|find|unity-check|verify|gen|offsets [--check]|all}" >&2; exit 2 ;;
 esac

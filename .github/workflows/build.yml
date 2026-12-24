@@ -120,6 +120,21 @@ jobs:
           bash tools/mine.sh verify
           bash tools/mine.sh unity-check
 
+      # Hard rule: every field offset comes from Struct/Offsets.gen.h, which is
+      # generated from the dump. A hand edit or a stale table fails here.
+      - name: Offset table matches the dump (offset-update mechanism)
+        run: |
+          set -euo pipefail
+          bash tools/mine.sh offsets --check
+          echo "--- literals outside the generated table (must be empty) ---"
+          if grep -rn "DripFieldGet<[a-z0-9_]*>(\|DripFieldSet<[a-z0-9_]*>(\|DripFieldPtr<[a-z0-9_]*>(" app/src/main/jni \
+               --include=*.h --include=*.cpp | grep -v "Struct/Class.h" | grep -v "Struct/Offsets.h" \
+               | grep -E ", *0x[0-9A-Fa-f]+"; then
+            echo "::error::raw field offset literal found - route it through DripOff::Field"
+            exit 1
+          fi
+          echo "no raw field offsets outside Struct/Offsets.gen.h"
+
       # The repository ships gradlew + gradle-wrapper.properties but not the binary
       # gradle-wrapper.jar (it is a 60 KB blob nobody wants in git), so the wrapper
       # is completed here from the official distribution before it is used.

@@ -90,3 +90,10 @@ bool g_HackToolReady = false;         // CheatTool instance resolved
 int  g_HooksInstalled = 0;            // successful DobbyHook count
 int  g_HooksSkipped = 0;              // offset == 0 / symbol not resolved
 char g_StatusLine[192] = "waiting for libil2cpp.so ...";
+
+// --- Offset layer health (Struct/Offsets.h) ------------------------------
+int  g_OffsetResolved = 0;            // fields whose live offset came from il2cpp
+int  g_OffsetDrift = 0;               // live offset != generated dump offset
+int  g_OffsetFieldsChecked = 0;       // bool fields read back by the self check
+int  g_OffsetFieldsBad = 0;           // fields that failed the byte check
+int  g_OffsetWritesRefused = 0;       // writes refused because the offset looks wrong

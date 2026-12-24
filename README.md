@@ -140,7 +140,9 @@ names it `Base-<package>-<version>-mod.apk`. That build proves the pipeline
 
 | Path | Purpose |
 |------|---------|
-| `tools/mine.sh` | dump indexer / verifier / HOOKS.md generator (`index`, `find`, `unity-check`, `verify`, `gen`, `all`) |
+| `tools/mine.sh` | dump indexer / verifier / HOOKS.md + offset-table generator (`index`, `find`, `unity-check`, `verify`, `gen`, `offsets [--check]`, `all`) |
+| `tools/gen_offsets.py` | writes `Struct/Offsets.gen.h` from the dump; `--check` fails on a stale table (CI gate) |
+| `tools/shrink_images.py` | derives the menu-size texture headers from `IMAGE/*.h` |
 | `tools/features.tsv` | the 27 feature candidates → dump evidence (21 ship, 2 KOSONG, 4 deferred) |
 | `tools/inject_manifest.py` | points `<application>` at the loader, sets `extractNativeLibs` |
 | `tools/Loader.smali.tpl` | smali template of `com.drip.client.Loader` (`System.loadLibrary("anogs")`) |
@@ -149,9 +151,17 @@ names it `Base-<package>-<version>-mod.apk`. That build proves the pipeline
 
 ```bash
 # sanity check before pushing
-tools/mine.sh verify        # every shipped hook still resolves in dump/
-tools/mine.sh gen           # rewrite HOOKS.md from features.tsv
+tools/mine.sh verify              # every shipped hook still resolves in dump/
+tools/mine.sh gen                 # rewrite HOOKS.md from features.tsv
+tools/mine.sh offsets --check     # Struct/Offsets.gen.h still matches the dump
 ```
+
+Field offsets follow one rule: **nothing reads a raw offset literal**. Each
+field is a `DripOff::Field` (declared in `Struct/Class.h`, value generated into
+`Struct/Offsets.gen.h`), and the value is *updated at runtime* from il2cpp
+metadata the first time the game object is resolved. A field whose offset no
+longer lands on a `bool`/`int`/`float` is reported in the menu and never written.
+See `NOTES.md` §4.16.
 
 ---
 
