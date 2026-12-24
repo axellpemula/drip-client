@@ -1,3 +1,24 @@
+buildscript {
+    repositories {
+        google()
+        mavenCentral()
+    }
+    dependencies {
+        classpath 'com.android.tools.build:gradle:7.4.2'
+    }
+}
+
+allprojects {
+    repositories {
+        google()
+        mavenCentral()
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Drip Client - AIDE style root project (kept as-is below the buildscript
+// block: the build is driven by :app, this root project only has to evaluate).
+// ---------------------------------------------------------------------------
 apply plugin: 'com.android.application'
 
 android {

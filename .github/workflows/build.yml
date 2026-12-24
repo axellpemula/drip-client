@@ -1,0 +1,325 @@
+name: Build Drip Client (Shadow Hunter: Lost World)
+
+# ---------------------------------------------------------------------------
+# 100% of the build happens here:
+#   NDK build of libanogs.so -> inject into the game APK -> smali loader ->
+#   zipalign -> apksigner -> verify -> upload.
+#
+# Repository secrets:
+#   BASE_APK_URL        direct download link of com.eapublishing.dhsw.free (optional)
+#   KEYSTORE            base64 of a .jks                                  (optional)
+#   KEYSTORE_PASSWORD   store password                                    (optional)
+#   KEY_ALIAS           key alias                                         (optional)
+#   KEY_PASSWORD        key password                                      (optional)
+# An empty optional secret never fails the build.
+# ---------------------------------------------------------------------------
+on:
+  workflow_dispatch:
+    inputs:
+      base_apk_url:
+        description: "Direct URL of the base game APK (overrides the BASE_APK_URL secret)"
+        required: false
+        default: ""
+  push:
+    branches: [main]
+    paths:
+      - 'app/**'
+      - '.github/**'
+      - 'tools/**'
+      - 'gradle/**'
+      - 'build.gradle'
+      - 'settings.gradle'
+
+concurrency:
+  group: build-drip-client-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: write
+
+env:
+  # Only used when neither the BASE_APK_URL secret nor the dispatch input is set,
+  # so the packaging pipeline can be exercised end-to-end. It is NOT the game:
+  # the artifact is then named Base-<package>-<version>-mod.apk.
+  FALLBACK_BASE_APK_URL: "https://github.com/termux/termux-app/releases/download/v0.118.1/termux-app_v0.118.1%2Bgithub-debug_arm64-v8a.apk"
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Set up JDK 11
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '11'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install SDK packages + accept licenses
+        run: |
+          set -euo pipefail
+          (yes | sdkmanager --licenses > /dev/null) || true
+          sdkmanager --install "platforms;android-29" "build-tools;34.0.0" "build-tools;30.0.3" "ndk;25.2.9519653"
+          ls "${ANDROID_HOME}/ndk"
+
+      - name: Verify HOOKS.md against the dump (GATE 1 gate)
+        run: |
+          set -euo pipefail
+          bash tools/mine.sh verify
+          bash tools/mine.sh unity-check
+
+      - name: Build libanogs.so (./gradlew :app:assembleDebug)
+        run: |
+          set -euo pipefail
+          chmod +x gradlew
+          ./gradlew :app:assembleDebug --no-daemon --stacktrace
+
+      - name: Extract and hard-verify the native payload
+        run: |
+          set -euo pipefail
+          APK=app/build/outputs/apk/debug/app-debug.apk
+          test -f "$APK"
+          rm -rf out
+          mkdir -p out
+          unzip -o "$APK" 'lib/arm64-v8a/libanogs.so' -d out
+          SO=out/lib/arm64-v8a/libanogs.so
+          test -f "$SO"
+          SIZE=$(stat -c%s "$SO")
+          echo "libanogs.so size: ${SIZE} bytes"
+          if [ "$SIZE" -le 102400 ]; then
+            echo "::error::libanogs.so is ${SIZE} bytes (<= 100 KB) - the native build did not produce our payload"
+            exit 1
+          fi
+          if ! grep -aq "DripClient/ShadowHunter" "$SO"; then
+            echo "::error::libanogs.so does not contain the Drip payload marker (stale jniLibs copy?)"
+            exit 1
+          fi
+          ls -l "$SO"
+
+      - name: Fetch base APK
+        env:
+          BASE_APK_SECRET: ${{ secrets.BASE_APK_URL }}
+          BASE_APK_INPUT: ${{ inputs.base_apk_url }}
+        run: |
+          set -euo pipefail
+          URL="${BASE_APK_SECRET:-}"
+          if [ -z "$URL" ]; then URL="${BASE_APK_INPUT:-}"; fi
+          if [ -z "$URL" ]; then
+            URL="${FALLBACK_BASE_APK_URL}"
+            echo "::warning::BASE_APK_URL secret is empty - packaging the CI self-test APK instead of the game."
+          fi
+          echo "::add-mask::$URL"
+          curl -fL --retry 3 --retry-delay 5 --max-time 900 -o "$RUNNER_TEMP/base.apk" "$URL"
+          test -f "$RUNNER_TEMP/base.apk"
+          file "$RUNNER_TEMP/base.apk" > "$RUNNER_TEMP/base.type"
+          cat "$RUNNER_TEMP/base.type"
+          grep -q "Zip archive" "$RUNNER_TEMP/base.type"
+          SIZE=$(stat -c%s "$RUNNER_TEMP/base.apk")
+          echo "base.apk size: ${SIZE} bytes"
+          if [ "$SIZE" -lt 1000000 ]; then
+            echo "::error::base APK looks too small (${SIZE} bytes)"
+            exit 1
+          fi
+
+      - name: Read package identity (never hardcoded)
+        run: |
+          set -euo pipefail
+          AAPT="${ANDROID_HOME}/build-tools/34.0.0/aapt"
+          test -x "$AAPT"
+          "$AAPT" dump badging "$RUNNER_TEMP/base.apk" > "$RUNNER_TEMP/badging.txt"
+          head -1 "$RUNNER_TEMP/badging.txt"
+          PKG=$(head -1 "$RUNNER_TEMP/badging.txt" | sed -E "s/.*package: name='([^']+)'.*/\1/")
+          VER=$(head -1 "$RUNNER_TEMP/badging.txt" | sed -E "s/.*versionName='([^']*)'.*/\1/")
+          case "$PKG" in
+            *" "*|"") echo "::error::could not read the package name from the base APK"; exit 1 ;;
+          esac
+          echo "PKG=$PKG" >> "$GITHUB_ENV"
+          echo "VER=$VER" >> "$GITHUB_ENV"
+          echo "package=${PKG} versionName=${VER}"
+
+      - name: Get apktool 2.9.3
+        run: |
+          set -euo pipefail
+          if curl -fsSL --retry 3 -o "$RUNNER_TEMP/apktool.jar" \
+              "https://github.com/iBotPeaches/Apktool/releases/download/v2.9.3/apktool_2.9.3.jar"; then
+            echo "using apktool 2.9.3 jar"
+          else
+            echo "::warning::apktool jar download failed - falling back to the distro package"
+            sudo apt-get update -y
+            sudo apt-get install -y apktool
+          fi
+          test -s "$RUNNER_TEMP/apktool.jar" || command -v apktool
+
+      - name: Decode base APK
+        run: |
+          set -euo pipefail
+          rm -rf "$RUNNER_TEMP/work"
+          if [ -s "$RUNNER_TEMP/apktool.jar" ]; then
+            java -jar "$RUNNER_TEMP/apktool.jar" d -f -o "$RUNNER_TEMP/work" "$RUNNER_TEMP/base.apk"
+          else
+            apktool d -f -o "$RUNNER_TEMP/work" "$RUNNER_TEMP/base.apk"
+          fi
+          test -f "$RUNNER_TEMP/work/AndroidManifest.xml"
+
+      - name: Inject libanogs.so
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/work/lib/arm64-v8a"
+          cp out/lib/arm64-v8a/libanogs.so "$RUNNER_TEMP/work/lib/arm64-v8a/libanogs.so"
+          ls -l "$RUNNER_TEMP/work/lib/arm64-v8a/"
+
+      - name: Write the smali loader (the app module has no Java sources)
+        run: |
+          set -euo pipefail
+          MANIFEST="$RUNNER_TEMP/work/AndroidManifest.xml"
+          ORIG_APP="$(python3 tools/inject_manifest.py "$MANIFEST" --app-name)"
+          if [ -z "$ORIG_APP" ]; then
+            SUPER="Landroid/app/Application;"
+          else
+            SUPER="L$(printf '%s' "$ORIG_APP" | tr '.' '/');"
+          fi
+          echo "original application class: ${ORIG_APP:-<none>}"
+          echo "loader superclass: ${SUPER}"
+          mkdir -p "$RUNNER_TEMP/work/smali/com/drip/client"
+          sed "s|@SUPER@|${SUPER}|g" tools/Loader.smali.tpl \
+            > "$RUNNER_TEMP/work/smali/com/drip/client/Loader.smali"
+          cat "$RUNNER_TEMP/work/smali/com/drip/client/Loader.smali"
+
+      - name: Point <application> at the loader
+        run: |
+          set -euo pipefail
+          python3 tools/inject_manifest.py "$RUNNER_TEMP/work/AndroidManifest.xml" --apply
+          grep -o '<application[^>]*>' "$RUNNER_TEMP/work/AndroidManifest.xml" | head -1
+
+      - name: Rebuild APK
+        run: |
+          set -euo pipefail
+          rm -f "$RUNNER_TEMP/unsigned.apk"
+          if [ -s "$RUNNER_TEMP/apktool.jar" ]; then
+            java -jar "$RUNNER_TEMP/apktool.jar" b "$RUNNER_TEMP/work" -o "$RUNNER_TEMP/unsigned.apk"
+          else
+            apktool b "$RUNNER_TEMP/work" -o "$RUNNER_TEMP/unsigned.apk"
+          fi
+          test -s "$RUNNER_TEMP/unsigned.apk"
+
+      - name: Zipalign
+        run: |
+          set -euo pipefail
+          BT="${ANDROID_HOME}/build-tools/34.0.0"
+          "$BT/zipalign" -p -f 4 "$RUNNER_TEMP/unsigned.apk" "$RUNNER_TEMP/aligned.apk"
+          ls -l "$RUNNER_TEMP/aligned.apk"
+
+      - name: Prepare keystore (never echoes the secret)
+        env:
+          KEYSTORE_B64: ${{ secrets.KEYSTORE }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          KS="$RUNNER_TEMP/ks.jks"
+          if [ -n "${KEYSTORE_B64:-}" ]; then
+            printf '%s' "$KEYSTORE_B64" | base64 -d > "$KS"
+            echo "using the repository KEYSTORE secret"
+          else
+            echo "::warning::KEYSTORE secret is empty - generating a throwaway signing key (installable, not reproducible)."
+            keytool -genkeypair -keystore "$KS" -alias dripclient -keyalg RSA -keysize 2048 \
+              -validity 10000 -storepass android -keypass android \
+              -dname "CN=Drip Client, OU=Drip, O=Drip, L=Jakarta, C=ID"
+          fi
+
+          PASS=""
+          for cand in "${KEYSTORE_PASSWORD:-}" android drip 123456; do
+            if [ -z "$cand" ]; then continue; fi
+            if keytool -list -keystore "$KS" -storepass "$cand" > /dev/null 2>&1; then
+              PASS="$cand"
+              break
+            fi
+          done
+          if [ -z "$PASS" ]; then
+            echo "::error::none of the candidate passwords opened the keystore"
+            exit 1
+          fi
+
+          ALIAS="${KEY_ALIAS:-}"
+          if [ -z "$ALIAS" ]; then
+            ALIAS=$(keytool -list -keystore "$KS" -storepass "$PASS" \
+              | awk -F, '/PrivateKeyEntry/ {print $1}' | head -1 | xargs || true)
+          fi
+          if [ -z "$ALIAS" ]; then
+            echo "::error::no private key alias found in the keystore"
+            exit 1
+          fi
+
+          KPASS="${KEY_PASSWORD:-$PASS}"
+          echo "::add-mask::$PASS"
+          echo "::add-mask::$KPASS"
+          {
+            echo "KS=$KS"
+            echo "KS_PASS=$PASS"
+            echo "KS_ALIAS=$ALIAS"
+            echo "KS_KEYPASS=$KPASS"
+          } >> "$GITHUB_ENV"
+          echo "using alias: $ALIAS"
+
+      - name: Sign
+        run: |
+          set -euo pipefail
+          BT="${ANDROID_HOME}/build-tools/34.0.0"
+          if [ "${PKG}" = "com.eapublishing.dhsw.free" ]; then
+            FINAL="ShadowHunter-LostWorld-${VER}-mod.apk"
+          else
+            FINAL="Base-${PKG}-${VER}-mod.apk"
+          fi
+          echo "FINAL_NAME=$FINAL" >> "$GITHUB_ENV"
+          "$BT/apksigner" sign \
+            --ks "$KS" --ks-pass "pass:${KS_PASS}" --key-pass "pass:${KS_KEYPASS}" \
+            --ks-key-alias "${KS_ALIAS}" \
+            --out "$RUNNER_TEMP/${FINAL}" "$RUNNER_TEMP/aligned.apk"
+          ls -l "$RUNNER_TEMP/${FINAL}"
+
+      - name: Verify signature + payload
+        run: |
+          set -euo pipefail
+          BT="${ANDROID_HOME}/build-tools/34.0.0"
+          APK="$RUNNER_TEMP/${FINAL_NAME}"
+          "$BT/apksigner" verify --print-certs "$APK"
+          unzip -l "$APK" | grep 'lib/arm64-v8a/libanogs.so'
+          unzip -l "$APK" | grep -E 'classes[0-9]*\.dex'
+          unzip -p "$APK" 'lib/arm64-v8a/libanogs.so' > "$RUNNER_TEMP/check.so"
+          grep -aq "DripClient/ShadowHunter" "$RUNNER_TEMP/check.so"
+          echo "signature + payload verified on ${FINAL_NAME}"
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: drip-client-apk
+          path: ${{ runner.temp }}/${{ env.FINAL_NAME }}
+          retention-days: 7
+          if-no-files-found: error
+
+      - name: Publish release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: build-${{ github.run_number }}
+          name: Drip Client build ${{ github.run_number }} (${{ env.PKG }} ${{ env.VER }})
+          body: |
+            Automated build #${{ github.run_number }} of Drip Client.
+
+            * base package: `${{ env.PKG }}`
+            * base versionName: `${{ env.VER }}`
+            * payload: `lib/arm64-v8a/libanogs.so` (NDK build, arm64-v8a)
+            * hooks verified against `dump/dump_il2cpp.cs` by `tools/mine.sh verify`
+            * signature verified with `apksigner verify --print-certs`
+          files: ${{ runner.temp }}/${{ env.FINAL_NAME }}
+          fail_on_unmatched_files: true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

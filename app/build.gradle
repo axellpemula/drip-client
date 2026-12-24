@@ -2,6 +2,9 @@ apply plugin: 'com.android.application'
 
 android {
     compileSdkVersion 29
+    // AGP 7.4.2 + NDK r25b: the prebuilt static libraries (libMunodz.a, libdobby.a)
+    // are only shipped for arm64-v8a, so that is the only ABI we build/package.
+    ndkVersion "25.2.9519653"
     defaultConfig {
         applicationId "com.mycompany.myapp"
         minSdkVersion 19
@@ -9,7 +12,7 @@ android {
         versionCode 1
         versionName "3.2"
         ndk {
-            abiFilters 'armeabi-v7a', 'arm64-v8a', 'x86'
+            abiFilters 'arm64-v8a'
         }
         signingConfig signingConfigs.debug
     }
@@ -28,6 +31,16 @@ android {
     externalNativeBuild {
         ndkBuild {
             path file('src/main/jni/Android.mk')
+        }
+    }
+    sourceSets {
+        main {
+            // src/main/jniLibs/arm64-v8a/libanogs.so is a stale build of the old
+            // (Free Fire) template. It is not touched on disk, but it must not be
+            // merged into the APK: ndk-build already emits the real libanogs.so,
+            // and two copies of the same path make the native-lib merge fail
+            // (or, worse, ship the wrong one).
+            jniLibs.srcDirs = []
         }
     }
 }

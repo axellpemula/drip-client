@@ -1264,8 +1264,10 @@ void KlelYuimimguivip1() {
     ImFontConfig icons_config;    
     icons_config.MergeMode = true;
     icons_config.PixelSnapH = true;
-    io.Fonts->AddFontFromFileTTF("static/Oswald-Regular.ttf", 30.0f); 
-    io.Fonts->AddFontFromFileTTF("fonts/fa-solid-900.ttf", 30.0f, &icons_config, icons_ranges);
+    // Drip Client ships as a *native* payload (lib/arm64-v8a/libanogs.so) injected into
+    // the game APK: an assets/ folder we do not own would never be there, so the two
+    // AddFontFromFileTTF() calls of the template are gone. Everything below is loaded
+    // from embedded memory, which always works.
     io.Fonts->AddFontFromMemoryTTF(const_cast<std::uint8_t*>(Custom), sizeof(Custom), 35.f, NULL, io.Fonts->GetGlyphRangesVietnamese());
     io.Fonts->AddFontFromMemoryCompressedTTF(font_awesome_data, font_awesome_size, 30.0f, &icons_config, icons_ranges);
     io.KeyMap[ImGuiKey_UpArrow] = 19;
