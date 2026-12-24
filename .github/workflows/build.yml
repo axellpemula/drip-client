@@ -46,7 +46,7 @@ env:
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 75
 
     steps:
       - name: Checkout
@@ -179,6 +179,7 @@ jobs:
           BASE_APK_INPUT: ${{ inputs.base_apk_url }}
         run: |
           set -euo pipefail
+          OUT="$RUNNER_TEMP/base.apk"
           URL="${BASE_APK_SECRET:-}"
           if [ -z "$URL" ]; then URL="${BASE_APK_INPUT:-}"; fi
           if [ -z "$URL" ]; then
@@ -186,12 +187,50 @@ jobs:
             echo "::warning::BASE_APK_URL secret is empty - packaging the CI self-test APK instead of the game."
           fi
           echo "::add-mask::$URL"
-          curl -fL --retry 3 --retry-delay 5 --max-time 900 -o "$RUNNER_TEMP/base.apk" "$URL"
-          test -f "$RUNNER_TEMP/base.apk"
-          file "$RUNNER_TEMP/base.apk" > "$RUNNER_TEMP/base.type"
+
+          is_zip() { file "$OUT" 2>/dev/null | grep -q "Zip archive"; }
+          get() {
+            echo "downloading: $1"
+            rm -f "$OUT"
+            curl -fL --retry 3 --retry-delay 5 --max-time 1800 -o "$OUT" "$1" \
+              || echo "::warning::download failed for that candidate"
+            is_zip
+          }
+
+          # Share pages (pixeldrain & friends) hand out HTML, not the file. Try the
+          # configured URL first, then the usual direct-download shapes.
+          CANDIDATES=("$URL")
+          PD="$(printf '%s' "$URL" | sed -n 's|.*pixeldrain\.com/u/\([A-Za-z0-9_-]*\).*|\1|p')"
+          if [ -n "$PD" ]; then CANDIDATES+=("https://pixeldrain.com/api/file/${PD}?download"); fi
+          case "$URL" in
+            *.apk) ;;
+            *) CANDIDATES+=("${URL}?download") ;;
+          esac
+
+          OK=0
+          for C in "${CANDIDATES[@]}"; do
+            if get "$C"; then OK=1; break; fi
+          done
+
+          # Last resort: pull the first .apk link out of the page we just got.
+          if [ "$OK" -eq 0 ] && [ -f "$OUT" ]; then
+            LINK="$(grep -o 'href="[^"]*\.apk[^"]*"' "$OUT" | head -1 | sed 's|^href="||; s|"$||' || true)"
+            if [ -n "$LINK" ]; then
+              case "$LINK" in /*) LINK="$(printf '%s' "$URL" | sed -n 's|^\(https\?://[^/]*\).*|\1|p')${LINK}" ;; esac
+              echo "::warning::following an .apk link found in the page"
+              get "$LINK" && OK=1 || true
+            fi
+          fi
+
+          if [ "$OK" -eq 0 ]; then
+            echo "::error::could not download a zip/APK from the configured URL (share pages need the direct download link)"
+            file "$OUT" || true
+            exit 1
+          fi
+
+          file "$OUT" > "$RUNNER_TEMP/base.type"
           cat "$RUNNER_TEMP/base.type"
-          grep -q "Zip archive" "$RUNNER_TEMP/base.type"
-          SIZE=$(stat -c%s "$RUNNER_TEMP/base.apk")
+          SIZE=$(stat -c%s "$OUT")
           echo "base.apk size: ${SIZE} bytes"
           if [ "$SIZE" -lt 1000000 ]; then
             echo "::error::base APK looks too small (${SIZE} bytes)"
@@ -232,7 +271,7 @@ jobs:
           set -euo pipefail
           rm -rf "$RUNNER_TEMP/work"
           if [ -s "$RUNNER_TEMP/apktool.jar" ]; then
-            java -jar "$RUNNER_TEMP/apktool.jar" d -f -o "$RUNNER_TEMP/work" "$RUNNER_TEMP/base.apk"
+            java -Xmx6g -jar "$RUNNER_TEMP/apktool.jar" d -f -o "$RUNNER_TEMP/work" "$RUNNER_TEMP/base.apk"
           else
             apktool d -f -o "$RUNNER_TEMP/work" "$RUNNER_TEMP/base.apk"
           fi
@@ -273,7 +312,7 @@ jobs:
           set -euo pipefail
           rm -f "$RUNNER_TEMP/unsigned.apk"
           if [ -s "$RUNNER_TEMP/apktool.jar" ]; then
-            java -jar "$RUNNER_TEMP/apktool.jar" b "$RUNNER_TEMP/work" -o "$RUNNER_TEMP/unsigned.apk"
+            java -Xmx6g -jar "$RUNNER_TEMP/apktool.jar" b "$RUNNER_TEMP/work" -o "$RUNNER_TEMP/unsigned.apk"
           else
             apktool b "$RUNNER_TEMP/work" -o "$RUNNER_TEMP/unsigned.apk"
           fi
